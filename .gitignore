@@ -1,0 +1,38 @@
+# Build output
+target/
+build/
+out/
+*.class
+*.jar
+*.war
+
+# Maven wrapper downloads
+.mvn/wrapper/maven-wrapper.jar.bak
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.settings/
+.project
+.classpath
+.factorypath
+nbproject/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# Runtime / secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+*.jks

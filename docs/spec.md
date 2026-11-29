@@ -1,0 +1,72 @@
+# Project Specification: Resilient Payment & Order State Machine Engine (`resilient-payment-fsm`)
+
+## 1. Project Context & Background
+I am building an open-source, production-grade Java showcase repository for a **Hong Kong FinTech / Investment Banking Java VP interview**.
+The project models a mission-critical **Offline Retail POS & Aggregated Payment Gateway System** (inspired by a real-world architecture serving 5,000+ retail stores transitioning from pure offline cash/POS to online aggregated QR payments under unstable network conditions).
+
+The core focus of this repository is **NOT** basic CRUD, but solving **cryptographic webhook security, high-concurrency race conditions, strict idempotency, distributed state transitions, gateway-outage circuit breaking (`FORCE_CLOSE`), out-of-order gateway messages, and zero-financial-loss consistency**.
+
+---
+
+## 2. Tech Stack & Engineering Standards
+* **Language & Framework**: Java 21, Spring Boot 3.3+
+* **Persistence**: MySQL 8.0, Spring Data JPA or MyBatis-Plus (must support explicit optimistic locking & native SQL CAS updates)
+* **Distributed Coordination (Zero-Redisson)**: Native `StringRedisTemplate` + **Custom Atomic Lua Scripts** (demonstrating low-level Redis primitives, owner-token safe unlock, and lock-free `SETNX` idempotency without third-party lock library bloat).
+* **Security**: Standard Java `javax.crypto.Mac` (HMAC-SHA256) / `java.security.Signature` (SHA256withRSA) with constant-time digest comparison (`MessageDigest.isEqual`) to prevent timing attacks.
+* **Testing**: JUnit 5, Testcontainers (MySQL + Redis), `ExecutorService` + `CountDownLatch` for multi-threaded concurrency race tests.
+* **Code Style**: Clean Architecture, SOLID principles, strict English comments, and comprehensive Javadocs.
+
+---
+
+## 3. Core Architecture & 5-Layer Defense Pipeline
+All incoming triggers (Payment Webhook Callback, Scheduled Polling Worker, POS Manual Cancel, Manager Force Close, POS Partial Refund) must **NEVER** update the database directly. They must pass through a strict 5-layer defense pipeline:
+
+0. **Layer 0: Gateway Security Perimeter (Webhook Signature & Anti-Replay Verification)**
+   * **Cryptographic Signature Check**: All external payment callbacks (`PAY_SUCCESS`, `PAY_FAILED`, `REFUND_CALLBACK`) must first verify the payload signature (HMAC-SHA256 / RSA2 over canonicalized sorted parameters) using `MessageDigest.isEqual()` (constant-time comparison against timing attacks). Invalid signatures are immediately rejected (`401 Unauthorized`) with a security alert before touching Redis or MySQL.
+   * **Anti-Replay Timestamp Window**: Reject webhook payloads whose `timestamp` deviates from server UTC time by more than ±5 minutes.
+1. **Layer 1: Lock-Free Pre-filtering (Redis Atomic Lua / `SETNX` Fail-Fast)**
+   * **Request Idempotency**: Intercept accidental double-clicks using a POS-generated `requestId` (`SET idempotency:{requestId} 1 NX EX 300`).
+   * **Sliding Window Cooldown**: Prevent accidental duplicate refunds after modal re-opens using a 10-second sliding window (`SET cooldown:refund:{orderId}:{itemId}:{qty} 1 NX EX 10` unless `force=true`).
+2. **Layer 2: Custom Lua-Based Single-Granularity Distributed Lock**
+   * **No Redisson, No nested locks**.
+   * **Atomic Acquire & Safe Release via Lua**:
+     * **Acquire**: `SET lockKey ownerUUID NX PX ttlMillis` (with lightweight bounded spin-retry on contention).
+     * **Safe Release (Lua Script)**: `if redis.call('get', KEYS) == ARGV then return redis.call('del', KEYS) else return 0 end` — strictly prevents Thread A from accidentally deleting Thread B's lock after a GC pause or timeout.
+   * **Lock Granularity Isolation**:
+     * **Order-level lock (`lock:order:{orderId}`)**: Used for payment confirmation, payment failure, manual order cancellation, manager force close, abnormal auto-refunds, and sync-on-demand status reconciliation.
+     * **Item-level lock (`lock:order_item:{itemId}`)**: Used for post-payment partial refunds (only allowed when the parent order is already in `PAID` or `PARTIAL_REFUNDED` terminal state, eliminating cross-granularity deadlocks).
+3. **Layer 3: Lightweight O(1) Table-Driven FSM Engine (Inside Short Local ACID Transaction)**
+   * **O(1) Lookup**: `Map<State, Map<Event, List<Transition<Aggregate, Event, Context>>>>`.
+   * **Guard Conditions (`Predicate<Context>`)**: Validate business invariants before transition (e.g., verify `callbackAmount == orderAmount` on payment success; verify `hasManagerAuth == true` on `FORCE_CLOSE`).
+   * **Aggregate Root DB CAS Optimistic Locking**: Execute `UPDATE ... SET status = ?, version = version + 1 WHERE id = ? AND status = ? AND version = ?`.
+   * **Transactional Outbox Pattern**: Persist external gateway actions (e.g., calling third-party Refund API or deferred reconciliation check) into `t_outbox_event` within the **exact same local DB transaction**, then release the Redis Lua lock immediately (<20ms lock hold time).
+4. **Layer 4: Real-Time Async Execution + Fallback Compensation**
+   * Trigger immediate async execution upon transaction commit via `TransactionSynchronizationManager.afterCommit()`.
+   * Provide a scheduled fallback poller (with optimistic status claiming `PENDING -> PROCESSING` and exponential backoff) for failed/stuck outbox events.
+
+---
+
+## 4. Exhaustive State Transition Matrix Requirements (10 Core Rules)
+Implement the following complete transitions (covering normal flows, gateway outages, out-of-order messages, and adversarial edge cases):
+
+1. **Normal Payment Success**:
+   * `PAYING` + `PAY_SUCCESS` (Guard: `amountMatch == true`) -> `PAID` (Action: Update channel TxID, refresh Redis read-cache).
+2. **Fraud / Amount Tampering Detection**:
+   * `PAYING` + `PAY_SUCCESS` (Guard: `amountMatch == false`) -> `AMOUNT_MISMATCH` (Action: Freeze order, log critical security alert).
+3. **Duplicate Success Idempotency**:
+   * `PAID` + `PAY_SUCCESS` -> `PAID` (Action: **Idempotent ignore**, handle duplicate Push/Pull race).
+4. **Normal Payment Failure**:
+   * `PAYING` + `PAY_FAILED` -> `PAY_FAILED` (Action: Record failure reason code, release reserved inventory).
+5. **Malicious / Out-of-Order Failure After Success**:
+   * `PAID` / `PARTIAL_REFUNDED` / `FULL_REFUNDED` + `PAY_FAILED` -> **Keep Current State** (Action: **Reject backward transition**, log high-priority security/anomaly alert against replay attacks or gateway out-of-order bugs).
+6. **Graceful Manual Order Cancellation (CP - Consistency First)**:
+   * `PAYING` + `MANUAL_CANCEL` -> `CLOSED` (Action: Synchronously double-check/cancel with gateway API; if gateway reports already `PAID`, abort cancel and transition to `PAID` instead; otherwise release inventory).
+7. **Break-Glass Force Close (AP - Availability First During Gateway Outage/Offline)**:
+   * `PAYING` + `FORCE_CLOSE` (Guard: `hasManagerOverrideToken == true || isMaxTimeoutBreached == true`) -> `FORCE_CLOSED` (Action: **Bypass external gateway API call** to prevent POS freeze during network/gateway outage; immediately release inventory locally, flag `need_reconcile = true`, and enqueue a low-frequency deferred gateway status check in `t_outbox_event`).
+8. **Immutability Against Force Close After Paid**:
+   * `PAID` / `PARTIAL_REFUNDED` / `FULL_REFUNDED` + `FORCE_CLOSE` -> **Reject Transition** (Action: Throw business exception; paid orders cannot be force-closed and must go through formal refund).
+9. **Late Payment Success After Cancel, Failure, or Force Close (Auto-Reversal)**:
+   * `CLOSED` or `PAY_FAILED` or `FORCE_CLOSED` + `PAY_SUCCESS` -> `ABNORMAL_REFUNDING` (Action: **Critical Edge Case** - Order was closed/failed/force-closed locally right before late payment callback arrived or deferred check found it paid; automatically write a full-refund task to `t_outbox_event` for zero-loss reversal).
+10. **Early & Normal Item Partial Refunds**:
+    * **Early Refund While `PAYING` (Sync-on-Demand Reconciliation)**: When `APPLY_ITEM_REFUND` arrives while order is still `PAYING` (customer paid on phone, webhook delayed), under `lock:order:{orderId}`, synchronously query gateway status first. If gateway confirms `PAID`, immediately fire `PAY_SUCCESS` to transition to `PAID`, then seamlessly chain into the item refund transition below; if still unpaid, reject gracefully.
+    * **Normal Post-Payment Item Partial Refund**: `PAID` / `PARTIAL_REFUNDED` + `APPLY_ITEM_REFUND` (Guard: `refundableQty >= applyQty`) -> `PARTIAL_REFUNDED` / `FULL_REFUNDED` (Action: Create `t_refund_order` with unique `request_id`, deduct item `refundable_qty`, write refund task to `t_outbox_event`).
