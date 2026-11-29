@@ -40,15 +40,15 @@ All incoming triggers (Payment Webhook Callback, Scheduled Polling Worker, POS M
    * **Guard Conditions (`Predicate<Context>`)**: Validate business invariants before transition (e.g., verify `callbackAmount == orderAmount` on payment success; verify `hasManagerAuth == true` on `FORCE_CLOSE`).
    * **Fine-Grained DB CAS Optimistic Locking**:
      * Order lifecycle transitions update `t_order` via `WHERE id = ? AND status = ? AND version = ?`.
-     * Partial item refunds deduct `refundable_qty` directly on `t_order_item` (`WHERE id = ? AND refundable_qty >= ? AND version = ?`) to eliminate cross-item row contention, while idempotently updating `t_order.status` only when transitioning from `PAID` to `PARTIAL_REFUNDED`.
-   * **Transactional Outbox Pattern**: Persist external gateway tasks (e.g., calling third-party Refund API) into `t_outbox_event` (`status = 'PENDING'`) within the **exact same local DB transaction**, then release the Redis Lua lock immediately (<20ms lock hold time).
+     * Partial item refunds deduct `refundable_qty` directly on `t_order_item` (`WHERE id = ? AND refundable_qty >= ? AND version = ?`) to eliminate cross-item row contention, while idempotently updating `t_order.status` only when transitioning from `PAID` to `PARTIAL_REFUNDED`; once every item on the order has `refundable_qty = 0`, the same CAS path moves the order from `PAID` / `PARTIAL_REFUNDED` to `FULL_REFUNDED`.
+   * **Transactional Outbox Pattern**: Persist external gateway tasks into `t_outbox_event` (`status = 'PENDING'`, `task_type = 'REFUND' | 'STATUS_CHECK'`, `retry_count = 0`, `next_retry_at = NOW() + 10 seconds`) within the **exact same local DB transaction**, then release the Redis Lua lock immediately (<20ms lock hold time). The delayed `next_retry_at` guarantees the real-time `afterCommit` channel gets the first attempt before the sweep can interfere.
 4. **Layer 4: Clean Dual-Channel Outbox Delivery (`afterCommit` Real-Time + Delayed Sweep)**
    * **Channel 1 (`afterCommit` Real-Time Dispatch — Happy Path)**: Register `TransactionSynchronizationManager.afterCommit()` inside the transaction. Immediately upon commit, dispatch the task to an async executor to call the external payment gateway (passing the unique `refund_id` as gateway idempotency key). On success, simply update `status = 'SENT'`; on failure/crash, leave it untouched as `PENDING` (no intermediate `PROCESSING` lock contention).
-   * **Channel 2 (Delayed Fallback Sweep)**: A scheduled background worker sweeps only stale `PENDING` records created **more than 10 seconds ago** (`WHERE status = 'PENDING' AND create_time < NOW() - INTERVAL 10 SECOND`) with exponential backoff retries, relying on gateway-side `refund_id` idempotency for end-to-end safety.
+   * **Channel 2 (Delayed Fallback Sweep)**: A scheduled background worker sweeps only `PENDING` records whose `next_retry_at <= NOW()` (`WHERE status = 'PENDING' AND next_retry_at <= NOW()`). New tasks are therefore first eligible 10 seconds after commit, leaving the `afterCommit` channel room to succeed. Each failed attempt increments `retry_count` and sets `next_retry_at = NOW() + MIN(baseDelay * 2^retry_count, maxBackoff)`, relying on gateway-side `refund_id` idempotency for end-to-end safety.
 
 ---
 
-## 4. Exhaustive State Transition Matrix Requirements (9 Pure Rules)
+## 4. Exhaustive State Transition Matrix Requirements (10 Pure Rules)
 Implement these clean, non-ambiguous state transitions:
 
 1. **Normal Payment Success**:
@@ -64,11 +64,11 @@ Implement these clean, non-ambiguous state transitions:
 6. **Graceful Manual Order Cancellation (CP - Consistency First)**:
    * `PAYING` + `MANUAL_CANCEL` -> `CLOSED` (Action: Synchronously double-check/cancel with gateway API; if gateway reports already `PAID`, abort cancel and transition to `PAID` instead; otherwise release inventory).
 7. **Break-Glass Force Close (AP - Availability First During Gateway Outage/Offline)**:
-   * `PAYING` + `FORCE_CLOSE` (Guard: `hasManagerOverrideToken == true || isMaxTimeoutBreached == true`) -> `FORCE_CLOSED` (Action: **Bypass external gateway API call** to prevent POS freeze during network/gateway outage; immediately release inventory locally, flag `need_reconcile = true`, and enqueue a deferred gateway status check in `t_outbox_event`).
+   * `PAYING` + `FORCE_CLOSE` (Guard: `hasManagerOverrideToken == true || isMaxTimeoutBreached == true`) -> `FORCE_CLOSED` (Action: **Bypass external gateway API call** to prevent POS freeze during network/gateway outage; immediately release inventory locally, flag `need_reconcile = true`, and enqueue a deferred gateway status check (`task_type = 'STATUS_CHECK'`) in `t_outbox_event`).
 8. **Immutability Against Force Close After Paid**:
    * `PAID` / `PARTIAL_REFUNDED` / `FULL_REFUNDED` + `FORCE_CLOSE` -> **Reject Transition** (Action: Throw business exception; paid orders cannot be force-closed and must go through formal refund).
 9. **Late Payment Success After Cancel, Failure, or Force Close (Auto-Reversal)**:
    * `CLOSED` or `PAY_FAILED` or `FORCE_CLOSED` + `PAY_SUCCESS` -> `ABNORMAL_REFUNDING` (Action: **Critical Edge Case** - Order was closed/failed/force-closed locally right before late payment callback arrived or deferred check found it paid; automatically write a full-refund task to `t_outbox_event` for zero-loss reversal).
 10. **Strict Post-Payment Item Partial Refund**:
     * **Precondition**: Only allowed when parent order is already in `PAID` or `PARTIAL_REFUNDED` state (rejects `APPLY_ITEM_REFUND` if order is still `PAYING`).
-    * `PAID` / `PARTIAL_REFUNDED` + `APPLY_ITEM_REFUND` (Guard: `item.refundableQty >= applyQty`) -> `PARTIAL_REFUNDED` / `FULL_REFUNDED` (Action: Under `lock:order_item:{itemId}`, create `t_refund_order` with unique `request_id`, CAS-deduct `t_order_item.refundable_qty`, and write refund task to `t_outbox_event`).
+    * `PAID` / `PARTIAL_REFUNDED` + `APPLY_ITEM_REFUND` (Guard: `item.refundableQty >= applyQty`) -> `PARTIAL_REFUNDED`, or `FULL_REFUNDED` when the last refundable unit on the order is consumed (Action: Under `lock:order_item:{itemId}`, create `t_refund_order` with unique `request_id`, CAS-deduct `t_order_item.refundable_qty`, and write a `task_type = 'REFUND'` task to `t_outbox_event`).
