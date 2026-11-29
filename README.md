@@ -24,7 +24,8 @@ The project models the hard parts of payment consistency rather than CRUD:
 
 ## Documentation
 
-- [docs/spec.md](docs/spec.md) — full specification: architecture, the five-layer defense pipeline, and the ten required state transitions.
+- [docs/spec.md](docs/spec.md) — full specification: architecture, the five-layer defense pipeline, and the twelve required state transitions.
+- [docs/state-machine.md](docs/state-machine.md) — state diagram, state inventory, transition matrix, and rejected events.
 
 ## Status
 
