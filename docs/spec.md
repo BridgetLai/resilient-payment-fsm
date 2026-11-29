@@ -48,8 +48,8 @@ All incoming triggers (Payment Webhook Callback, Scheduled Polling Worker, POS M
 
 ---
 
-## 4. Exhaustive State Transition Matrix Requirements (10 Pure Rules)
-Implement these clean, non-ambiguous state transitions:
+## 4. Exhaustive State Transition Matrix Requirements (12 Complete Rules)
+Implement these clean, non-ambiguous state transitions covering every forward, reverse, outage, and terminal exit path:
 
 1. **Normal Payment Success**:
    * `PAYING` + `PAY_SUCCESS` (Guard: `amountMatch == true`) -> `PAID` (Action: Update channel TxID, refresh Redis read-cache).
@@ -64,11 +64,17 @@ Implement these clean, non-ambiguous state transitions:
 6. **Graceful Manual Order Cancellation (CP - Consistency First)**:
    * `PAYING` + `MANUAL_CANCEL` -> `CLOSED` (Action: Synchronously double-check/cancel with gateway API; if gateway reports already `PAID`, abort cancel and transition to `PAID` instead; otherwise release inventory).
 7. **Break-Glass Force Close (AP - Availability First During Gateway Outage/Offline)**:
-   * `PAYING` + `FORCE_CLOSE` (Guard: `hasManagerOverrideToken == true || isMaxTimeoutBreached == true`) -> `FORCE_CLOSED` (Action: **Bypass external gateway API call** to prevent POS freeze during network/gateway outage; immediately release inventory locally, flag `need_reconcile = true`, and enqueue a deferred gateway status check (`task_type = 'STATUS_CHECK'`) in `t_outbox_event`).
+   * `PAYING` + `FORCE_CLOSE` (Guard: `hasManagerOverrideToken == true || isMaxTimeoutBreached == true`) -> `FORCE_CLOSED` (Action: **Bypass external gateway API call** to prevent POS freeze; immediately release inventory locally, flag `need_reconcile = true`, and enqueue an outbox record with `task_type = 'STATUS_CHECK'`, `next_retry_at = NOW() + 10s`).
 8. **Immutability Against Force Close After Paid**:
    * `PAID` / `PARTIAL_REFUNDED` / `FULL_REFUNDED` + `FORCE_CLOSE` -> **Reject Transition** (Action: Throw business exception; paid orders cannot be force-closed and must go through formal refund).
 9. **Late Payment Success After Cancel, Failure, or Force Close (Auto-Reversal)**:
-   * `CLOSED` or `PAY_FAILED` or `FORCE_CLOSED` + `PAY_SUCCESS` -> `ABNORMAL_REFUNDING` (Action: **Critical Edge Case** - Order was closed/failed/force-closed locally right before late payment callback arrived or deferred check found it paid; automatically write a full-refund task to `t_outbox_event` for zero-loss reversal).
-10. **Strict Post-Payment Item Partial Refund**:
+   * `CLOSED` or `PAY_FAILED` or `FORCE_CLOSED` + `PAY_SUCCESS` -> `ABNORMAL_REFUNDING` (Action: **Critical Edge Case** - Order was closed/failed/force-closed locally right before a late payment callback arrived or a deferred `STATUS_CHECK` found it paid; automatically enqueue an outbox record with `task_type = 'REFUND'` for full-amount zero-loss reversal).
+10. **Strict Post-Payment Item Partial Refund Initiation**:
     * **Precondition**: Only allowed when parent order is already in `PAID` or `PARTIAL_REFUNDED` state (rejects `APPLY_ITEM_REFUND` if order is still `PAYING`).
-    * `PAID` / `PARTIAL_REFUNDED` + `APPLY_ITEM_REFUND` (Guard: `item.refundableQty >= applyQty`) -> `PARTIAL_REFUNDED`, or `FULL_REFUNDED` when the last refundable unit on the order is consumed (Action: Under `lock:order_item:{itemId}`, create `t_refund_order` with unique `request_id`, CAS-deduct `t_order_item.refundable_qty`, and write a `task_type = 'REFUND'` task to `t_outbox_event`).
+    * `PAID` / `PARTIAL_REFUNDED` + `APPLY_ITEM_REFUND` (Guard: `item.refundableQty >= applyQty`) -> Keep `PAID` / `PARTIAL_REFUNDED`, or optimistically mark `PARTIAL_REFUNDED` while awaiting the callback; if `allItemsRefundableQty == 0` after the last refundable unit, prepare for `FULL_REFUNDED` settlement (Action: Under `lock:order_item:{itemId}`, create `t_refund_order` with unique `request_id`, CAS-deduct `t_order_item.refundable_qty`, and enqueue an outbox record with `task_type = 'REFUND'`).
+11. **Refund Settlement Callback Closure (`REFUND_CALLBACK_SUCCESS`)**:
+    * `ABNORMAL_REFUNDING` + `REFUND_CALLBACK_SUCCESS` -> `FULL_REFUNDED` (Action: Mark `t_refund_order` as `REFUND_SUCCESS`, close the abnormal reversal loop).
+    * `PAID` / `PARTIAL_REFUNDED` + `REFUND_CALLBACK_SUCCESS` (Guard: `totalRemainingRefundableQty == 0`) -> `FULL_REFUNDED` (Action: Mark `t_refund_order` as `REFUND_SUCCESS`, finalize the order as fully refunded).
+    * `PAID` / `PARTIAL_REFUNDED` + `REFUND_CALLBACK_SUCCESS` (Guard: `totalRemainingRefundableQty > 0`) -> `PARTIAL_REFUNDED` (Action: Mark `t_refund_order` as `REFUND_SUCCESS`).
+12. **Abnormal Refund Exhausted Exit (`REFUND_FAILED_EXHAUSTED`)**:
+    * `ABNORMAL_REFUNDING` + `REFUND_FAILED_EXHAUSTED` -> `REFUND_MANUAL_REQUIRED` (Action: Trigger a P1 financial operations alert when outbox retries are exhausted, freezing the long-account record for manual T+1 intervention).
