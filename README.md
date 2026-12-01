@@ -9,7 +9,7 @@ The project models the hard parts of payment consistency rather than CRUD:
 - Owner-token-safe distributed locks with strictly separated order-level and item-level granularity
 - A table-driven, O(1) finite state machine with guard predicates and database CAS optimistic locking
 - Transactional outbox for gateway side effects, with after-commit dispatch and a backoff poller for compensation
-- Explicit handling of gateway outages (`FORCE_CLOSE`), out-of-order callbacks, late payments, and partial refunds with zero financial loss
+- Explicit handling of gateway outages (`FORCE_CLOSE`), payment expiry, out-of-order callbacks, late payments, reconciliation, and partial refunds with zero financial loss
 
 ## Tech stack
 
@@ -24,7 +24,7 @@ The project models the hard parts of payment consistency rather than CRUD:
 
 ## Documentation
 
-- [docs/spec.md](docs/spec.md) — full specification: architecture, the five-layer defense pipeline, and the twelve required state transitions.
+- [docs/spec.md](docs/spec.md) — full specification: architecture, the five-layer defense pipeline, and the sixteen required state transitions.
 - [docs/state-machine.md](docs/state-machine.md) — state diagram, state inventory, transition matrix, and rejected events.
 
 ## Status
