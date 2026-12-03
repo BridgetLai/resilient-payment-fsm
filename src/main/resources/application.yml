@@ -35,6 +35,9 @@ server:
 security:
   webhook-secret: ${WEBHOOK_SECRET:}
 
+inventory:
+  conflict-policy: ${INVENTORY_CONFLICT_POLICY:PHYSICAL_PRIORITY}
+
 payment-timeout: ${PAYMENT_TIMEOUT:300s}
 pay-failed-grace: ${PAY_FAILED_GRACE:60s}
 

@@ -12,4 +12,6 @@ public interface InventoryCommandRepository extends JpaRepository<InventoryComma
             String status, Instant nextRetryAt);
 
     List<InventoryCommandEntity> findByOrderId(long orderId);
+
+    boolean existsByIdempotencyKey(String idempotencyKey);
 }

@@ -44,6 +44,34 @@ public interface StoreInventoryRepository extends JpaRepository<StoreInventoryEn
             @Param("storeId") String storeId, @Param("sku") String sku, @Param("qty") int qty);
 
     /**
+     * Takes a POS hold under {@code PHYSICAL_PRIORITY} without the online-availability predicate.
+     *
+     * <p>The predicate only keeps the hold inside the physical store allocation
+     * ({@code allocated_qty - pos_hold_qty}); it deliberately ignores {@code online_hold_qty} so a
+     * customer holding the goods can still pay. Callers must record the online shortfall this
+     * creates. A zero-row result means another POS hold already exhausted the physical allocation.
+     *
+     * @param storeId store identifier
+     * @param sku stock keeping unit
+     * @param qty quantity to hold
+     * @return number of updated rows, {@code 1} on success and {@code 0} when unavailable
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(
+            value =
+                    """
+                    UPDATE t_store_inventory
+                       SET pos_hold_qty = pos_hold_qty + :qty,
+                           version = version + 1
+                     WHERE store_id = :storeId
+                       AND sku = :sku
+                       AND allocated_qty - pos_hold_qty >= :qty
+                    """,
+            nativeQuery = true)
+    int casReservePhysicalPriority(
+            @Param("storeId") String storeId, @Param("sku") String sku, @Param("qty") int qty);
+
+    /**
      * Converts a POS hold into a completed sale ({@code consume}) or gives it back
      * ({@code release}).
      *
