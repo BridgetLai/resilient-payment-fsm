@@ -28,6 +28,14 @@ public class SecurityProperties {
     /** Algorithms accepted for webhook verification. */
     private List<String> webhookAlgorithms = new ArrayList<>(List.of("HMAC_SHA256"));
 
+    /**
+     * Short-lived manager override token for force-close and forced refunds.
+     *
+     * <p>Blank disables token-based override; a manager principal is still accepted. The demo
+     * profile supplies a deterministic value; production reads {@code MANAGER_TOKEN}.
+     */
+    private String managerToken = "";
+
     public String getWebhookSecret() {
         return webhookSecret;
     }
@@ -53,5 +61,13 @@ public class SecurityProperties {
         this.webhookAlgorithms =
                 new ArrayList<>(
                         Objects.requireNonNull(webhookAlgorithms, "webhookAlgorithms must not be null"));
+    }
+
+    public String getManagerToken() {
+        return managerToken;
+    }
+
+    public void setManagerToken(String managerToken) {
+        this.managerToken = Objects.requireNonNull(managerToken, "managerToken must not be null");
     }
 }

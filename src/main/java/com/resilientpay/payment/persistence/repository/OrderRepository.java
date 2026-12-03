@@ -85,6 +85,28 @@ public interface OrderRepository extends JpaRepository<OrderEntity, Long> {
             @Param("id") long id, @Param("channelTxId") String channelTxId);
 
     /**
+     * Clears the reconciliation flag after a gateway-confirmed closed and unpaid observation.
+     *
+     * <p>Rule 16e only clears the flag for a {@code CLOSED} observation; an {@code UNPAID} result
+     * means the gateway order is still open and reconciliation must continue.
+     *
+     * @param id order identifier
+     * @return number of updated rows, {@code 1} when the flag changed and {@code 0} otherwise
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(
+            value =
+                    """
+                    UPDATE t_order
+                       SET need_reconcile = FALSE,
+                           version = version + 1
+                     WHERE id = :id
+                       AND need_reconcile = TRUE
+                    """,
+            nativeQuery = true)
+    int clearNeedReconcile(@Param("id") long id);
+
+    /**
      * String-typed form of {@link #casStatus} used by the native query so that enum values bind as
      * their JPA {@link jakarta.persistence.EnumType#STRING} names.
      *

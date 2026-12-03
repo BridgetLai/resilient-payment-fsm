@@ -21,6 +21,8 @@ public enum ActionType {
     ENQUEUE_STATUS_CHECK,
     /** Enqueue the asynchronous system cleanup close of the gateway order. */
     ENQUEUE_CLOSE_ORDER,
+    /** Clear the order's reconciliation flag after a confirmed closed/unpaid observation. */
+    CLEAR_RECONCILE,
     /** Raise an operations alert. */
     RAISE_ALERT,
     /** Refresh the Redis read cache for the order. */

@@ -460,6 +460,10 @@ public class PaymentPipeline {
                     detail.put("alertReason", decision.reason());
                 }
                 case ALLOCATE_PAID_AMOUNT -> allocatePaidAmount(snapshot, claimed, detail);
+                case CLEAR_RECONCILE -> {
+                    orders.clearNeedReconcile(snapshot.id());
+                    detail.put("needReconcile", "CLEARED");
+                }
                 case REFRESH_READ_CACHE -> {
                     // Task 16/19: refresh cache:order:{orderNo} after commit.
                 }
@@ -601,6 +605,9 @@ public class PaymentPipeline {
         if (command.actor() != null) {
             detail.put("actor", command.actor());
         }
+        if (command.reason() != null) {
+            detail.put("operatorReason", command.reason());
+        }
         if (observation != null) {
             detail.put("observation", observation.status().name());
         }
@@ -645,7 +652,7 @@ public class PaymentPipeline {
                 || event == OrderEvent.STATUS_CHECK;
     }
 
-    private static GatewayObservation toDomain(GatewayPaymentObservation observation) {
+    static GatewayObservation toDomain(GatewayPaymentObservation observation) {
         Objects.requireNonNull(observation, "gateway observation");
         return new GatewayObservation(
                 observation.status(),
@@ -716,6 +723,7 @@ public class PaymentPipeline {
  * @param managerOverrideValid whether a valid manager override accompanies the event
  * @param approvalValid whether the required risk or operations approval is recorded
  * @param actor principal or subsystem that triggered the event
+ * @param reason operator-supplied reason, or {@code null} when the trigger is automatic
  */
 record TriggerCommand(
         OrderEvent event,
@@ -724,12 +732,32 @@ record TriggerCommand(
         PaymentEventPayload payload,
         boolean managerOverrideValid,
         boolean approvalValid,
-        String actor) {
+        String actor,
+        String reason) {
 
     TriggerCommand {
         Objects.requireNonNull(event, "event");
         if (orderNo == null || orderNo.isBlank()) {
             throw new IllegalArgumentException("orderNo must not be blank");
         }
+    }
+
+    TriggerCommand(
+            OrderEvent event,
+            String orderNo,
+            GatewayObservation observation,
+            PaymentEventPayload payload,
+            boolean managerOverrideValid,
+            boolean approvalValid,
+            String actor) {
+        this(
+                event,
+                orderNo,
+                observation,
+                payload,
+                managerOverrideValid,
+                approvalValid,
+                actor,
+                null);
     }
 }

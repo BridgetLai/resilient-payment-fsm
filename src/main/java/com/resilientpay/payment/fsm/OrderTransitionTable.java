@@ -2,6 +2,7 @@ package com.resilientpay.payment.fsm;
 
 import static com.resilientpay.payment.fsm.ActionType.ALLOCATE_PAID_AMOUNT;
 import static com.resilientpay.payment.fsm.ActionType.AUDIT;
+import static com.resilientpay.payment.fsm.ActionType.CLEAR_RECONCILE;
 import static com.resilientpay.payment.fsm.ActionType.CONSUME_INVENTORY;
 import static com.resilientpay.payment.fsm.ActionType.ENQUEUE_CLOSE_ORDER;
 import static com.resilientpay.payment.fsm.ActionType.ENQUEUE_REFUND;
@@ -73,11 +74,12 @@ public final class OrderTransitionTable {
     private static final Set<ActionType> MISMATCH_ACTIONS = Set.of(RAISE_ALERT, AUDIT);
     private static final Set<ActionType> FAILED_ACTIONS =
             Set.of(RELEASE_INVENTORY, ENQUEUE_CLOSE_ORDER);
-    private static final Set<ActionType> RELEASED_ACTIONS = Set.of(RELEASE_INVENTORY, AUDIT);
+    private static final Set<ActionType> RELEASED_ACTIONS =
+            Set.of(RELEASE_INVENTORY, ENQUEUE_CLOSE_ORDER, AUDIT);
     private static final Set<ActionType> UNREACHABLE_ACTIONS =
-            Set.of(RELEASE_INVENTORY, ENQUEUE_STATUS_CHECK, AUDIT);
+            Set.of(RELEASE_INVENTORY, ENQUEUE_STATUS_CHECK, ENQUEUE_CLOSE_ORDER, AUDIT);
     private static final Set<ActionType> FORCE_CLOSE_ACTIONS =
-            Set.of(RELEASE_INVENTORY, ENQUEUE_STATUS_CHECK, AUDIT);
+            Set.of(RELEASE_INVENTORY, ENQUEUE_STATUS_CHECK, ENQUEUE_CLOSE_ORDER, AUDIT);
     private static final Set<ActionType> ABNORMAL_REFUND_ACTIONS =
             Set.of(ENQUEUE_REFUND, RELEASE_INVENTORY, AUDIT);
     private static final Set<ActionType> ANOMALY_ACTIONS = Set.of(RAISE_ALERT, AUDIT);
@@ -89,7 +91,7 @@ public final class OrderTransitionTable {
     private static final Set<ActionType> MANUAL_SETTLEMENT_ACTIONS =
             Set.of(RECORD_REFUND_SETTLEMENT, RAISE_ALERT, AUDIT);
     private static final Set<ActionType> RECONCILE_PAYING_EXHAUSTED_ACTIONS =
-            Set.of(RELEASE_INVENTORY, RAISE_ALERT, AUDIT);
+            Set.of(RELEASE_INVENTORY, ENQUEUE_CLOSE_ORDER, RAISE_ALERT, AUDIT);
     private static final Set<ActionType> RECONCILE_STAY_EXHAUSTED_ACTIONS =
             Set.of(RAISE_ALERT, AUDIT);
 
@@ -386,8 +388,8 @@ public final class OrderTransitionTable {
             // Rule 16e: only a gateway-confirmed closed (and therefore unpaid) observation clears
             // reconciliation. An UNPAID result means the gateway order is still open, so it is
             // rejected and need_reconcile is preserved.
-            same(table, from, RECONCILE_CONFIRMED_UNPAID, OBSERVATION_CLOSED, ACCEPT, AUDIT_ONLY,
-                    R16E_CLEARED);
+            same(table, from, RECONCILE_CONFIRMED_UNPAID, OBSERVATION_CLOSED, ACCEPT,
+                    Set.of(CLEAR_RECONCILE, AUDIT), R16E_CLEARED);
             reject(table, from, RECONCILE_CONFIRMED_UNPAID, R16E_NOT_CLOSED);
         }
     }
