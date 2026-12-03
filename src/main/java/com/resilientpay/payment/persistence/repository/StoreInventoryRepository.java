@@ -28,7 +28,7 @@ public interface StoreInventoryRepository extends JpaRepository<StoreInventoryEn
      * @param qty quantity to hold
      * @return number of updated rows, {@code 1} on success and {@code 0} when unavailable
      */
-    @Modifying
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(
             value =
                     """
@@ -60,7 +60,7 @@ public interface StoreInventoryRepository extends JpaRepository<StoreInventoryEn
         return consume ? casConsume(storeId, sku, qty) : casRelease(storeId, sku, qty);
     }
 
-    @Modifying
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(
             value =
                     """
@@ -77,7 +77,7 @@ public interface StoreInventoryRepository extends JpaRepository<StoreInventoryEn
     int casConsume(
             @Param("storeId") String storeId, @Param("sku") String sku, @Param("qty") int qty);
 
-    @Modifying
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(
             value =
                     """

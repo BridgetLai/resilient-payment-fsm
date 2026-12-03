@@ -27,7 +27,7 @@ public interface OutboxEventRepository extends JpaRepository<OutboxEventEntity, 
      * @param version version the row must still have
      * @return number of updated rows, {@code 1} on success and {@code 0} on a CAS conflict
      */
-    @Modifying
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(
             value =
                     """

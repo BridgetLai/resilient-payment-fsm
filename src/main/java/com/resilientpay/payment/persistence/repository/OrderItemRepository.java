@@ -26,7 +26,7 @@ public interface OrderItemRepository extends JpaRepository<OrderItemEntity, Long
      * @param version version the item must still have
      * @return number of updated rows, {@code 1} on success and {@code 0} on a CAS conflict
      */
-    @Modifying
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(
             value =
                     """

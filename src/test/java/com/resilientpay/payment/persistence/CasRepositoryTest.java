@@ -15,12 +15,17 @@ import com.resilientpay.payment.persistence.repository.OrderRepository;
 import com.resilientpay.payment.persistence.repository.OutboxEventRepository;
 import com.resilientpay.payment.persistence.repository.StoreInventoryRepository;
 import java.time.Instant;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Exercises the native compare-and-swap writes against real MySQL.
@@ -47,6 +52,9 @@ class CasRepositoryTest extends AbstractIntegrationTest {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @Autowired
+    PlatformTransactionManager transactions;
 
     private Fixtures fixtures;
 
@@ -154,6 +162,46 @@ class CasRepositoryTest extends AbstractIntegrationTest {
         assertThat(inventoryNumeric("pos_hold_qty")).isZero();
 
         assertThat(storeInventory.casConsumeOrRelease("S-CAS", "SKU-CAS", 1, false)).isZero();
+    }
+
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @Test
+    void repositoryRereadAfterConcurrentCasSeesWinningState() {
+        String orderNo = "CAS-REREAD-" + UUID.randomUUID();
+        try {
+            TransactionTemplate setup = new TransactionTemplate(transactions);
+            Long orderId = setup.execute(
+                    status -> orders.saveAndFlush(OrderFixtures.newPayingOrder(orderNo)).getId());
+
+            TransactionTemplate readCommitted = new TransactionTemplate(transactions);
+            readCommitted.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+            TransactionTemplate competing = new TransactionTemplate(transactions);
+            competing.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            competing.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+
+            readCommitted.executeWithoutResult(status -> {
+                var loaded = orders.findByOrderNo(orderNo).orElseThrow();
+                assertThat(loaded.getStatus()).isEqualTo(PAYING);
+                assertThat(loaded.getVersion()).isZero();
+
+                competing.executeWithoutResult(inner -> orders.casStatus(
+                        orderId, PAYING, 0L, PAID, false, false, 12800L, "tx-winner"));
+
+                int lost = orders.casStatus(
+                        orderId, PAYING, 0L, PAID, false, false, 12800L, "tx-loser");
+                assertThat(lost).isZero();
+
+                var reread = orders.findByOrderNo(orderNo).orElseThrow();
+                assertThat(reread.getStatus()).isEqualTo(PAID);
+                assertThat(reread.getVersion()).isEqualTo(1L);
+            });
+        } finally {
+            jdbc.update(
+                    "DELETE FROM t_order_item WHERE order_id = "
+                            + "(SELECT id FROM t_order WHERE order_no = ?)",
+                    orderNo);
+            jdbc.update("DELETE FROM t_order WHERE order_no = ?", orderNo);
+        }
     }
 
     @Test

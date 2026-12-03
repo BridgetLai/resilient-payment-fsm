@@ -73,7 +73,7 @@ public interface OrderRepository extends JpaRepository<OrderEntity, Long> {
      * @param channelTxId channel transaction identifier, or {@code null} to keep the current value
      * @return number of updated rows
      */
-    @Modifying
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(
             value =
                     """
