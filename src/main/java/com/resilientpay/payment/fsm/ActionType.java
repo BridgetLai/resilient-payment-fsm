@@ -15,6 +15,8 @@ public enum ActionType {
     RELEASE_INVENTORY,
     /** Enqueue an outbox refund task. */
     ENQUEUE_REFUND,
+    /** Record a refund settlement received while manual handling is frozen. */
+    RECORD_REFUND_SETTLEMENT,
     /** Enqueue an outbox gateway status-check task. */
     ENQUEUE_STATUS_CHECK,
     /** Enqueue the asynchronous system cleanup close of the gateway order. */

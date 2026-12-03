@@ -20,25 +20,28 @@ public final class RefundGuards {
     private RefundGuards() {}
 
     /**
-     * Reports whether an item refund may be initiated: a positive quantity, sufficient refundable
-     * quantity, and sufficient refundable money on the item.
+     * Reports whether an item refund may be initiated: the target item exists and has a positive
+     * quantity, sufficient refundable quantity, and sufficient refundable money.
      */
     public static boolean itemRefundAllowed(TransitionContext context) {
         Integer applyQty = context.applyQty();
         Long refundAmountMinor = context.refundAmountMinor();
+        Long refundItemId = context.refundItemId();
         if (applyQty == null || applyQty <= 0) {
             return false;
         }
         if (refundAmountMinor == null || refundAmountMinor <= 0) {
             return false;
         }
-        List<OrderItemSnapshot> items = context.order().items();
-        if (items.isEmpty()) {
+        if (refundItemId == null) {
             return false;
         }
-        // The context is built for the refund target item; the fixture exposes exactly one.
-        OrderItemSnapshot item = items.get(0);
-        return item.refundableQty() >= applyQty
+        OrderItemSnapshot item = context.order().items().stream()
+                .filter(candidate -> candidate.id() == refundItemId)
+                .findFirst()
+                .orElse(null);
+        return item != null
+                && item.refundableQty() >= applyQty
                 && item.refundableAmountMinor() >= refundAmountMinor;
     }
 
@@ -51,6 +54,37 @@ public final class RefundGuards {
         return target != null
                 && context.refundAmountMinor() != null
                 && target.amountMinor() == context.refundAmountMinor();
+    }
+
+    /**
+     * Reports whether the callback names an already-settled refund whose amount matches the
+     * callback. Only this exact duplicate is an idempotent no-op.
+     */
+    public static boolean refundCallbackMatchesSettled(TransitionContext context) {
+        if (context.refundId() == null || context.refundAmountMinor() == null) {
+            return false;
+        }
+        for (RefundSnapshot refund : context.refunds()) {
+            if (refund.status() == RefundStatus.REFUND_SUCCESS
+                    && context.refundId().equals(refund.refundId())) {
+                return refund.amountMinor() == context.refundAmountMinor();
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Reports whether the callback names a known refund with a matching amount, whatever its
+     * current status. Manual handling needs this to record a settlement that arrives after a
+     * rejection or retry exhaustion.
+     */
+    public static boolean refundCallbackNamesKnownRefund(TransitionContext context) {
+        if (context.refundId() == null || context.refundAmountMinor() == null) {
+            return false;
+        }
+        return context.refunds().stream().anyMatch(refund ->
+                context.refundId().equals(refund.refundId())
+                        && refund.amountMinor() == context.refundAmountMinor());
     }
 
     /** Reports whether another refund, not the callback target, is still in flight. */

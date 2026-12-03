@@ -28,6 +28,7 @@ import java.util.List;
  * @param maxRetryCount retry limit
  * @param applyQty quantity requested by an item refund, or {@code null} for other events
  * @param refundAmountMinor refund amount requested or settled by a refund event, or {@code null}
+ * @param refundItemId target item of an item refund, or {@code null} for other events
  * @param refundId gateway refund identifier carried by a refund callback, or {@code null}
  * @param manualResolutionOutcome operator outcome for a manual refund resolution, or {@code null}
  * @param now current UTC time
@@ -49,6 +50,7 @@ public record TransitionContext(
         int maxRetryCount,
         Integer applyQty,
         Long refundAmountMinor,
+        Long refundItemId,
         String refundId,
         ManualResolutionOutcome manualResolutionOutcome,
         Instant now) {

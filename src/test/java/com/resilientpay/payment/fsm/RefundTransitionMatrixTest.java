@@ -28,8 +28,10 @@ import static com.resilientpay.payment.fsm.ActionType.AUDIT;
 import static com.resilientpay.payment.fsm.ActionType.CONSUME_INVENTORY;
 import static com.resilientpay.payment.fsm.ActionType.ENQUEUE_REFUND;
 import static com.resilientpay.payment.fsm.ActionType.RAISE_ALERT;
+import static com.resilientpay.payment.fsm.ActionType.RECORD_REFUND_SETTLEMENT;
 import static com.resilientpay.payment.fsm.ActionType.RELEASE_INVENTORY;
 import static com.resilientpay.payment.fsm.TransitionContextFixture.ctx;
+import static com.resilientpay.payment.fsm.TransitionContextFixture.itemSnapshot;
 import static com.resilientpay.payment.fsm.TransitionKind.ACCEPT;
 import static com.resilientpay.payment.fsm.TransitionKind.ANOMALY_ALERT;
 import static com.resilientpay.payment.fsm.TransitionKind.IDEMPOTENT;
@@ -87,6 +89,47 @@ class RefundTransitionMatrixTest {
             assertThat(decision.target()).isEqualTo(REFUNDING);
             assertThat(decision.actions()).contains(ENQUEUE_REFUND, AUDIT);
         }
+    }
+
+    @Test
+    void rule12_multiItemRefundValidatesTheTargetItem() {
+        var decision = engine.decide(PAID, APPLY_ITEM_REFUND, ctx()
+                .items(itemSnapshot(501, 0, 0), itemSnapshot(502, 2, 12800))
+                .refundItemId(502L)
+                .applyQty(1).refundAmount(6400).build());
+        assertThat(decision.outcome()).isEqualTo(MOVE);
+        assertThat(decision.target()).isEqualTo(REFUNDING);
+        assertThat(decision.actions()).contains(ENQUEUE_REFUND);
+    }
+
+    @Test
+    void rule12_multiItemOverRefundIsRejectedAgainstTheTargetItem() {
+        // Item 501 has ample quantity and money; the old first-item lookup would wrongly accept it.
+        var decision = engine.decide(PAID, APPLY_ITEM_REFUND, ctx()
+                .items(itemSnapshot(501, 5, 32000), itemSnapshot(502, 2, 12800))
+                .refundItemId(502L)
+                .applyQty(3).refundAmount(19200).build());
+        assertThat(decision.outcome()).isEqualTo(REJECT);
+        assertThat(decision.target()).isEqualTo(PAID);
+    }
+
+    @Test
+    void rule12_multiItemMoneyOverRefundIsRejectedAgainstTheTargetItem() {
+        var decision = engine.decide(PAID, APPLY_ITEM_REFUND, ctx()
+                .items(itemSnapshot(501, 5, 32000), itemSnapshot(502, 2, 4800))
+                .refundItemId(502L)
+                .applyQty(1).refundAmount(9600).build());
+        assertThat(decision.outcome()).isEqualTo(REJECT);
+        assertThat(decision.target()).isEqualTo(PAID);
+    }
+
+    @Test
+    void rule12_unknownRefundItemIsRejected() {
+        var decision = engine.decide(PAID, APPLY_ITEM_REFUND, ctx()
+                .items(itemSnapshot(501, 2, 12800))
+                .refundItemId(999L)
+                .applyQty(1).refundAmount(6400).build());
+        assertThat(decision.outcome()).isEqualTo(REJECT);
     }
 
     @Test
@@ -202,13 +245,46 @@ class RefundTransitionMatrixTest {
     }
 
     @Test
-    void rule13f_duplicateCallbackIsIdempotent() {
+    void rule13f_duplicateCallbackForSettledRefundIsIdempotent() {
         for (OrderState from : List.of(PAID, PARTIAL_REFUNDED, FULL_REFUNDED)) {
-            var decision = engine.decide(from, REFUND_CALLBACK_SUCCESS, ctx().build());
+            var decision = engine.decide(from, REFUND_CALLBACK_SUCCESS, ctx()
+                    .priorSettledRefund(12800)
+                    .refundId("RF-1")
+                    .refundAmount(12800)
+                    .build());
             assertThat(decision.outcome()).isEqualTo(SAME_STATE);
             assertThat(decision.kind()).isEqualTo(IDEMPOTENT);
             assertThat(decision.target()).isEqualTo(from);
             assertThat(decision.actions()).containsOnly(AUDIT);
+        }
+    }
+
+    @Test
+    void rule13f_unknownRefundIdInSettledStatesRaisesAlert() {
+        for (OrderState from : List.of(PAID, PARTIAL_REFUNDED, FULL_REFUNDED)) {
+            var decision = engine.decide(from, REFUND_CALLBACK_SUCCESS, ctx()
+                    .refundId("unknown")
+                    .refundAmount(12800)
+                    .build());
+            assertThat(decision.outcome()).isEqualTo(SAME_STATE);
+            assertThat(decision.kind()).isEqualTo(ANOMALY_ALERT);
+            assertThat(decision.target()).isEqualTo(from);
+            assertThat(decision.actions()).contains(RAISE_ALERT);
+        }
+    }
+
+    @Test
+    void rule13f_mismatchedAmountInSettledStatesRaisesAlert() {
+        for (OrderState from : List.of(PAID, PARTIAL_REFUNDED, FULL_REFUNDED)) {
+            var decision = engine.decide(from, REFUND_CALLBACK_SUCCESS, ctx()
+                    .priorSettledRefund(12800)
+                    .refundId("RF-1")
+                    .refundAmount(6400)
+                    .build());
+            assertThat(decision.outcome()).isEqualTo(SAME_STATE);
+            assertThat(decision.kind()).isEqualTo(ANOMALY_ALERT);
+            assertThat(decision.target()).isEqualTo(from);
+            assertThat(decision.actions()).contains(RAISE_ALERT);
         }
     }
 
@@ -257,13 +333,40 @@ class RefundTransitionMatrixTest {
     // Rule 15: manual refund resolution.
 
     @Test
-    void rule15a_settlementCallbackStaysFrozen() {
-        var decision = engine.decide(
-                REFUND_MANUAL_REQUIRED, REFUND_CALLBACK_SUCCESS, ctx().build());
+    void rule15a_firstSettlementIsRecordedAndNotifiesOperations() {
+        var decision = engine.decide(REFUND_MANUAL_REQUIRED, REFUND_CALLBACK_SUCCESS, ctx()
+                .settledRefund(12800)
+                .build());
         assertThat(decision.outcome()).isEqualTo(SAME_STATE);
-        assertThat(decision.kind()).isEqualTo(IDEMPOTENT);
+        assertThat(decision.kind()).isEqualTo(ACCEPT);
         assertThat(decision.target()).isEqualTo(REFUND_MANUAL_REQUIRED);
-        assertThat(decision.actions()).containsOnly(AUDIT);
+        assertThat(decision.actions())
+                .contains(RECORD_REFUND_SETTLEMENT, RAISE_ALERT, AUDIT);
+    }
+
+    @Test
+    void rule15a_unknownRefundIdAlertsWithoutRecording() {
+        var decision = engine.decide(REFUND_MANUAL_REQUIRED, REFUND_CALLBACK_SUCCESS, ctx()
+                .refundId("unknown")
+                .refundAmount(12800)
+                .build());
+        assertThat(decision.outcome()).isEqualTo(SAME_STATE);
+        assertThat(decision.kind()).isEqualTo(ANOMALY_ALERT);
+        assertThat(decision.target()).isEqualTo(REFUND_MANUAL_REQUIRED);
+        assertThat(decision.actions()).contains(RAISE_ALERT).doesNotContain(
+                RECORD_REFUND_SETTLEMENT);
+    }
+
+    @Test
+    void rule15a_mismatchedAmountAlertsWithoutRecording() {
+        var decision = engine.decide(REFUND_MANUAL_REQUIRED, REFUND_CALLBACK_SUCCESS, ctx()
+                .settledRefund(12800)
+                .refundAmount(6400)
+                .build());
+        assertThat(decision.outcome()).isEqualTo(SAME_STATE);
+        assertThat(decision.kind()).isEqualTo(ANOMALY_ALERT);
+        assertThat(decision.actions()).contains(RAISE_ALERT).doesNotContain(
+                RECORD_REFUND_SETTLEMENT);
     }
 
     @Test

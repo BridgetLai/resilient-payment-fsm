@@ -7,6 +7,7 @@ import static com.resilientpay.payment.fsm.ActionType.ENQUEUE_CLOSE_ORDER;
 import static com.resilientpay.payment.fsm.ActionType.ENQUEUE_REFUND;
 import static com.resilientpay.payment.fsm.ActionType.ENQUEUE_STATUS_CHECK;
 import static com.resilientpay.payment.fsm.ActionType.RAISE_ALERT;
+import static com.resilientpay.payment.fsm.ActionType.RECORD_REFUND_SETTLEMENT;
 import static com.resilientpay.payment.fsm.ActionType.REFRESH_READ_CACHE;
 import static com.resilientpay.payment.fsm.ActionType.RELEASE_INVENTORY;
 import static com.resilientpay.payment.fsm.TransitionKind.ACCEPT;
@@ -85,6 +86,8 @@ public final class OrderTransitionTable {
             Set.of(ENQUEUE_REFUND, AUDIT);
     private static final Set<ActionType> REFUND_SETTLEMENT_ACTIONS = Set.of(AUDIT);
     private static final Set<ActionType> REFUND_MANUAL_ACTIONS = Set.of(RAISE_ALERT, AUDIT);
+    private static final Set<ActionType> MANUAL_SETTLEMENT_ACTIONS =
+            Set.of(RECORD_REFUND_SETTLEMENT, RAISE_ALERT, AUDIT);
     private static final Set<ActionType> RECONCILE_PAYING_EXHAUSTED_ACTIONS =
             Set.of(RELEASE_INVENTORY, RAISE_ALERT, AUDIT);
     private static final Set<ActionType> RECONCILE_STAY_EXHAUSTED_ACTIONS =
@@ -124,6 +127,10 @@ public final class OrderTransitionTable {
             RefundGuards::itemRefundAllowed;
     private static final Predicate<TransitionContext> REFUND_CALLBACK_MATCHES =
             RefundGuards::refundCallbackMatches;
+    private static final Predicate<TransitionContext> REFUND_CALLBACK_MATCHES_SETTLED =
+            RefundGuards::refundCallbackMatchesSettled;
+    private static final Predicate<TransitionContext> REFUND_CALLBACK_NAMES_KNOWN_REFUND =
+            RefundGuards::refundCallbackNamesKnownRefund;
     private static final Predicate<TransitionContext> OTHER_REFUND_IN_FLIGHT =
             RefundGuards::otherRefundInFlight;
     private static final Predicate<TransitionContext> NO_OTHER_REFUND_IN_FLIGHT =
@@ -307,10 +314,13 @@ public final class OrderTransitionTable {
         same(table, ABNORMAL_REFUNDING, REFUND_CALLBACK_SUCCESS, ALWAYS, ANOMALY_ALERT,
                 ANOMALY_ACTIONS, R13_INVALID_CALLBACK);
 
-        // Rule 13f: a callback for an already settled refund is an idempotent no-op.
+        // Rule 13f: only a callback for an already settled refund with a matching amount is an
+        // idempotent no-op. Any other callback in these states is contradictory and alerts.
         for (OrderState state : List.of(PAID, PARTIAL_REFUNDED, FULL_REFUNDED)) {
-            same(table, state, REFUND_CALLBACK_SUCCESS, ALWAYS, IDEMPOTENT, AUDIT_ONLY,
-                    R13F_DUPLICATE);
+            same(table, state, REFUND_CALLBACK_SUCCESS, REFUND_CALLBACK_MATCHES_SETTLED,
+                    IDEMPOTENT, AUDIT_ONLY, R13F_DUPLICATE);
+            same(table, state, REFUND_CALLBACK_SUCCESS, ALWAYS, ANOMALY_ALERT, ANOMALY_ACTIONS,
+                    R13_INVALID_CALLBACK);
         }
     }
 
@@ -331,9 +341,14 @@ public final class OrderTransitionTable {
 
     private static void registerManualRefundResolution(
             Map<OrderState, Map<OrderEvent, List<Transition>>> table) {
-        // Rule 15a: a settlement callback while manual handling is frozen is recorded, not applied.
-        same(table, REFUND_MANUAL_REQUIRED, REFUND_CALLBACK_SUCCESS, ALWAYS, IDEMPOTENT,
-                AUDIT_ONLY, R15A_SETTLEMENT_RECORDED);
+        // Rule 15a: a settlement callback while manual handling is frozen records the settlement
+        // and notifies operations, but never releases the freeze. An unknown refund id or a
+        // mismatched amount is contradictory and alerts instead of being silently absorbed.
+        same(table, REFUND_MANUAL_REQUIRED, REFUND_CALLBACK_SUCCESS,
+                REFUND_CALLBACK_NAMES_KNOWN_REFUND, ACCEPT, MANUAL_SETTLEMENT_ACTIONS,
+                R15A_SETTLEMENT_RECORDED);
+        same(table, REFUND_MANUAL_REQUIRED, REFUND_CALLBACK_SUCCESS, ALWAYS, ANOMALY_ALERT,
+                ANOMALY_ACTIONS, R13_INVALID_CALLBACK);
         // Rule 15b: an operator confirmation closes the manual freeze.
         move(table, REFUND_MANUAL_REQUIRED, MANUAL_REFUND_RESOLVED, RESOLUTION_COMPLETED_FULL,
                 FULL_REFUNDED, ACCEPT, REFUND_SETTLEMENT_ACTIONS, R15B_FULL);

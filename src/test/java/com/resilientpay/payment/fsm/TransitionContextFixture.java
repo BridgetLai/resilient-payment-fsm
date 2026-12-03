@@ -58,6 +58,8 @@ final class TransitionContextFixture {
     private int refundableQty = ITEM_QTY;
     private long refundableAmountMinor = ORDER_AMOUNT_MINOR;
     private long itemVersion = 1L;
+    private List<OrderItemSnapshot> items = null;
+    private Long refundItemId = null;
 
     private boolean amountMatch = false;
     private boolean timeoutElapsed = false;
@@ -197,6 +199,25 @@ final class TransitionContextFixture {
         return this;
     }
 
+    /** Replaces the order's items so multi-item refunds can be exercised. */
+    TransitionContextFixture items(OrderItemSnapshot... items) {
+        this.items = List.of(items);
+        return this;
+    }
+
+    /** Sets the item an item-refund event targets. */
+    TransitionContextFixture refundItemId(Long refundItemId) {
+        this.refundItemId = refundItemId;
+        return this;
+    }
+
+    /** Builds a multi-item fixture item with the given refundable quantity and amount. */
+    static OrderItemSnapshot itemSnapshot(long id, int refundableQty, long refundableAmountMinor) {
+        return new OrderItemSnapshot(
+                id, "SKU-" + id, refundableQty, UNIT_PRICE_MINOR, refundableQty,
+                refundableAmountMinor, 1L);
+    }
+
     TransitionContextFixture applyQty(int applyQty) {
         this.applyQty = applyQty;
         return this;
@@ -258,9 +279,14 @@ final class TransitionContextFixture {
     }
 
     TransitionContext build() {
-        OrderItemSnapshot item = new OrderItemSnapshot(
-                itemId, sku, itemQty, unitPriceMinor, refundableQty, refundableAmountMinor,
-                itemVersion);
+        List<OrderItemSnapshot> effectiveItems = items != null
+                ? List.copyOf(items)
+                : List.of(new OrderItemSnapshot(
+                        itemId, sku, itemQty, unitPriceMinor, refundableQty,
+                        refundableAmountMinor, itemVersion));
+        Long effectiveRefundItemId = refundItemId != null
+                ? refundItemId
+                : defaultRefundItemId(effectiveItems);
         List<RefundSnapshot> effectiveRefunds = List.copyOf(refunds);
         OrderSnapshot order = new OrderSnapshot(
                 orderId,
@@ -279,7 +305,7 @@ final class TransitionContextFixture {
                 gatewayClosed,
                 paymentTimeoutAt,
                 payFailedAt,
-                List.of(item),
+                effectiveItems,
                 effectiveRefunds);
         return new TransitionContext(
                 order,
@@ -298,9 +324,18 @@ final class TransitionContextFixture {
                 maxRetryCount,
                 applyQty,
                 refundAmountMinor,
+                effectiveRefundItemId,
                 refundId,
                 manualResolutionOutcome,
                 NOW);
+    }
+
+    /** Defaults an item-refund context to the only item so single-item tests stay terse. */
+    private Long defaultRefundItemId(List<OrderItemSnapshot> items) {
+        if (applyQty == null || items.size() != 1) {
+            return null;
+        }
+        return items.get(0).id();
     }
 
     private long effectivePaidAmount() {
