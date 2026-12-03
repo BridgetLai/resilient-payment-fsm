@@ -6,13 +6,11 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
-/**
- * Read access to orders.
- *
- * <p>State-changing CAS updates are added by the native CAS task; this interface only exposes
- * derived reads for services and schedulers.
- */
+/** Read access and native compare-and-swap status updates for orders. */
 public interface OrderRepository extends JpaRepository<OrderEntity, Long> {
 
     Optional<OrderEntity> findByOrderNo(String orderNo);
@@ -21,4 +19,83 @@ public interface OrderRepository extends JpaRepository<OrderEntity, Long> {
 
     List<OrderEntity> findByStatusAndPaymentTimeoutAtLessThanEqual(
             OrderState status, Instant paymentTimeoutAt);
+
+    /**
+     * Applies an order state transition only if the row still has the expected status and version.
+     *
+     * <p>A zero-row result is a CAS conflict; the caller re-reads the order and lets the FSM
+     * decide again. Nullable payment fields are written only when provided, so a transition that
+     * does not touch payment preserves the submitted channel transaction id and paid amount.
+     *
+     * @param id order identifier
+     * @param expected status the order must still have
+     * @param version version the order must still have
+     * @param target new status
+     * @param needReconcile new reconciliation flag
+     * @param gatewayClosed new gateway-closed flag
+     * @param paidAmountMinor captured amount in minor units, or {@code null} to keep the current
+     *     value
+     * @param channelTxId gateway channel transaction identifier, or {@code null} to keep the
+     *     current value
+     * @return number of updated rows, {@code 1} on success and {@code 0} on a CAS conflict
+     */
+    default int casStatus(
+            long id,
+            OrderState expected,
+            long version,
+            OrderState target,
+            boolean needReconcile,
+            boolean gatewayClosed,
+            Long paidAmountMinor,
+            String channelTxId) {
+        return casStatusNative(
+                id,
+                expected.name(),
+                version,
+                target.name(),
+                needReconcile,
+                gatewayClosed,
+                paidAmountMinor,
+                channelTxId);
+    }
+
+    /**
+     * String-typed form of {@link #casStatus} used by the native query so that enum values bind as
+     * their JPA {@link jakarta.persistence.EnumType#STRING} names.
+     *
+     * @param id order identifier
+     * @param expected expected status name
+     * @param version expected version
+     * @param target target status name
+     * @param needReconcile new reconciliation flag
+     * @param gatewayClosed new gateway-closed flag
+     * @param paidAmountMinor captured amount, or {@code null} to keep the current value
+     * @param channelTxId channel transaction identifier, or {@code null} to keep the current value
+     * @return number of updated rows
+     */
+    @Modifying
+    @Query(
+            value =
+                    """
+                    UPDATE t_order
+                       SET status = :target,
+                           need_reconcile = :needReconcile,
+                           gateway_closed = :gatewayClosed,
+                           paid_amount_minor = COALESCE(:paidAmountMinor, paid_amount_minor),
+                           channel_tx_id = COALESCE(:channelTxId, channel_tx_id),
+                           version = version + 1
+                     WHERE id = :id
+                       AND status = :expected
+                       AND version = :version
+                    """,
+            nativeQuery = true)
+    int casStatusNative(
+            @Param("id") long id,
+            @Param("expected") String expected,
+            @Param("version") long version,
+            @Param("target") String target,
+            @Param("needReconcile") boolean needReconcile,
+            @Param("gatewayClosed") boolean gatewayClosed,
+            @Param("paidAmountMinor") Long paidAmountMinor,
+            @Param("channelTxId") String channelTxId);
 }
