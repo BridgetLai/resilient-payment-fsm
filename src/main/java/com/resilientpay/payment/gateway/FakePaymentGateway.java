@@ -5,6 +5,7 @@ import com.resilientpay.payment.domain.order.ObservationStatus;
 import com.resilientpay.payment.gateway.GatewayCloseResult.CloseOutcome;
 import com.resilientpay.payment.gateway.GatewayRefundResult.RefundAcceptance;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
@@ -32,6 +33,8 @@ public class FakePaymentGateway implements PaymentGatewayClient {
     private final GatewayProperties properties;
 
     private final AtomicReference<GatewayMode> mode;
+    private final ConcurrentMap<String, GatewayInitiationResult> initiations =
+            new ConcurrentHashMap<>();
     private final ConcurrentMap<String, GatewayPaymentObservation> payments = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, GatewayCloseResult> closeResults = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, GatewayRefundResult> refundResults = new ConcurrentHashMap<>();
@@ -42,6 +45,7 @@ public class FakePaymentGateway implements PaymentGatewayClient {
     private final AtomicReference<GatewayCloseResult> defaultCloseResult = new AtomicReference<>();
     private final AtomicReference<GatewayRefundResult> defaultRefundResult = new AtomicReference<>();
 
+    private final AtomicInteger initiateCalls = new AtomicInteger();
     private final AtomicInteger queryCalls = new AtomicInteger();
     private final AtomicInteger closeCalls = new AtomicInteger();
     private final AtomicInteger refundCalls = new AtomicInteger();
@@ -51,6 +55,27 @@ public class FakePaymentGateway implements PaymentGatewayClient {
         this.clock = Objects.requireNonNull(clock, "clock");
         this.properties = Objects.requireNonNull(properties, "properties");
         this.mode = new AtomicReference<>(properties.getMode());
+    }
+
+    @Override
+    public GatewayInitiationResult initiatePayment(InitiatePaymentCommand command) {
+        initiateCalls.incrementAndGet();
+        Objects.requireNonNull(command, "command");
+        String normalizedOrderNo = requireOrderNo(command.orderNo());
+        if (mode.get() == GatewayMode.DOWN) {
+            return GatewayInitiationResult.retryable("GATEWAY_DOWN");
+        }
+        GatewayInitiationResult existing = initiations.get(normalizedOrderNo);
+        if (existing != null) {
+            return existing;
+        }
+        GatewayInitiationResult accepted =
+                GatewayInitiationResult.accepted(
+                        "fake-tx-" + normalizedOrderNo,
+                        "fake://pay/" + normalizedOrderNo,
+                        clock.instant().plus(Duration.ofMinutes(5)));
+        GatewayInitiationResult previous = initiations.putIfAbsent(normalizedOrderNo, accepted);
+        return previous != null ? previous : accepted;
     }
 
     @Override
@@ -306,6 +331,11 @@ public class FakePaymentGateway implements PaymentGatewayClient {
         return mode.get();
     }
 
+    /** Returns the number of {@link #initiatePayment(InitiatePaymentCommand)} calls. */
+    public int initiateCalls() {
+        return initiateCalls.get();
+    }
+
     /** Returns the number of {@link #queryPayment(String)} calls. */
     public int queryCalls() {
         return queryCalls.get();
@@ -328,6 +358,7 @@ public class FakePaymentGateway implements PaymentGatewayClient {
 
     /** Clears all scripts and counters and restores the configured availability mode. */
     public void reset() {
+        initiations.clear();
         payments.clear();
         closeResults.clear();
         refundResults.clear();
@@ -335,6 +366,7 @@ public class FakePaymentGateway implements PaymentGatewayClient {
         lastRefundResults.clear();
         defaultCloseResult.set(null);
         defaultRefundResult.set(null);
+        initiateCalls.set(0);
         queryCalls.set(0);
         closeCalls.set(0);
         refundCalls.set(0);

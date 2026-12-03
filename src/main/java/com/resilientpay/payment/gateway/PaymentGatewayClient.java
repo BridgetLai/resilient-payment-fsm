@@ -14,6 +14,19 @@ package com.resilientpay.payment.gateway;
 public interface PaymentGatewayClient {
 
     /**
+     * Submits an order for payment and returns the synchronous payment-code result.
+     *
+     * <p>{@link InitiatePaymentCommand#orderNo()} is the idempotency key: a repeated submission
+     * for the same merchant order must return the same channel transaction id and must never
+     * create a second gateway transaction. The call is made before the order lock is taken and
+     * never from inside the payment transaction.
+     *
+     * @param command submission carrying the order number, amount, and currency
+     * @return normalized initiation result
+     */
+    GatewayInitiationResult initiatePayment(InitiatePaymentCommand command);
+
+    /**
      * Queries the provider for the current state of an order payment.
      *
      * <p>A timeout or connection error is normalised to

@@ -43,4 +43,17 @@ public class IdempotencyFilter {
                         .setIfAbsent(RedisKeys.idempotency(key), MARKER, ttl);
         return Boolean.TRUE.equals(acquired);
     }
+
+    /**
+     * Releases a previously claimed key so a failed request can be retried immediately.
+     *
+     * <p>The database unique constraints remain the source of truth; releasing the hint never
+     * risks a duplicate order.
+     *
+     * @param key client-supplied request identifier
+     */
+    public void release(String key) {
+        Objects.requireNonNull(key, "key must not be null");
+        redisTemplate.delete(RedisKeys.idempotency(key));
+    }
 }

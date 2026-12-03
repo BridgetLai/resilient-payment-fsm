@@ -173,6 +173,26 @@ class GatewayTest {
     }
 
     @Test
+    void initiatePaymentIsDeterministicIdempotentAndFailsWhenDown() {
+        var command = new InitiatePaymentCommand(ORDER, 12800, "CNY");
+
+        var first = gateway.initiatePayment(command);
+        assertThat(first.outcome())
+                .isEqualTo(GatewayInitiationResult.InitiationOutcome.ACCEPTED);
+        assertThat(first.channelTxId()).isEqualTo("fake-tx-" + ORDER);
+        assertThat(first.qrCode()).isNotBlank();
+        assertThat(first.expiresAt()).isEqualTo(NOW.plusSeconds(300));
+
+        var second = gateway.initiatePayment(command);
+        assertThat(second.channelTxId()).isEqualTo(first.channelTxId());
+
+        gateway.setMode(GatewayMode.DOWN);
+        assertThat(gateway.initiatePayment(command).outcome())
+                .isEqualTo(GatewayInitiationResult.InitiationOutcome.RETRYABLE);
+        assertThat(gateway.initiateCalls()).isEqualTo(3);
+    }
+
+    @Test
     void refundCommandIsValidated() {
         assertThatThrownBy(() -> new RefundCommand(ORDER, REFUND_ID, 0L, "CNY"))
                 .isInstanceOf(IllegalArgumentException.class);
