@@ -4,10 +4,12 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.resilientpay.payment.domain.context.PaymentEventPayload;
 import com.resilientpay.payment.domain.context.TransitionContext;
+import com.resilientpay.payment.domain.money.AmountAllocator;
 import com.resilientpay.payment.domain.order.GatewayObservation;
 import com.resilientpay.payment.domain.order.OrderEvent;
 import com.resilientpay.payment.domain.order.OrderSnapshot;
 import com.resilientpay.payment.domain.order.OrderState;
+import com.resilientpay.payment.domain.refund.RefundStatus;
 import com.resilientpay.payment.fsm.ActionType;
 import com.resilientpay.payment.fsm.FsmEngine;
 import com.resilientpay.payment.fsm.OrderTransitionTable;
@@ -17,10 +19,14 @@ import com.resilientpay.payment.fsm.TransitionOutcome;
 import com.resilientpay.payment.gateway.GatewayPaymentObservation;
 import com.resilientpay.payment.gateway.PaymentGatewayClient;
 import com.resilientpay.payment.persistence.entity.OrderEntity;
+import com.resilientpay.payment.persistence.entity.OrderItemEntity;
 import com.resilientpay.payment.persistence.entity.OutboxEventEntity;
+import com.resilientpay.payment.persistence.entity.RefundOrderEntity;
 import com.resilientpay.payment.persistence.mapper.OrderMapper;
+import com.resilientpay.payment.persistence.repository.OrderItemRepository;
 import com.resilientpay.payment.persistence.repository.OrderRepository;
 import com.resilientpay.payment.persistence.repository.OutboxEventRepository;
+import com.resilientpay.payment.persistence.repository.RefundOrderRepository;
 import com.resilientpay.payment.redis.DistributedLock;
 import com.resilientpay.payment.redis.IdempotencyFilter;
 import com.resilientpay.payment.redis.RedisKeys;
@@ -32,11 +38,10 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -60,8 +65,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class PaymentPipeline {
 
-    private static final Logger log = LoggerFactory.getLogger(PaymentPipeline.class);
-
     /** Short lease covering only the local transaction, never a gateway call. */
     static final Duration LOCK_TTL = Duration.ofSeconds(5);
 
@@ -70,6 +73,8 @@ public class PaymentPipeline {
 
     private static final String ORDER_AGGREGATE_TYPE = "ORDER";
     private static final String OUTBOX_PENDING = "PENDING";
+    private static final String REFUND_ID_PREFIX = "ABN-";
+    private static final String REFUND_TYPE_ABNORMAL = "ABNORMAL";
     private static final String TASK_REFUND = "REFUND";
     private static final String TASK_STATUS_CHECK = "STATUS_CHECK";
     private static final String TASK_CLOSE_ORDER = "CLOSE_ORDER";
@@ -82,6 +87,9 @@ public class PaymentPipeline {
     private final AuditService audits;
     private final InventoryService inventory;
     private final OutboxEventRepository outbox;
+    private final RefundOrderRepository refunds;
+    private final OrderItemRepository orderItems;
+    private final AlertSink alerts;
     private final PaymentGatewayClient gateway;
     private final TransactionTemplate transactions;
     private final EntityManager entityManager;
@@ -104,6 +112,9 @@ public class PaymentPipeline {
             AuditService audits,
             InventoryService inventory,
             OutboxEventRepository outbox,
+            RefundOrderRepository refunds,
+            OrderItemRepository orderItems,
+            AlertSink alerts,
             PaymentGatewayClient gateway,
             PlatformTransactionManager transactionManager,
             EntityManager entityManager,
@@ -117,6 +128,9 @@ public class PaymentPipeline {
         this.audits = Objects.requireNonNull(audits, "audits");
         this.inventory = Objects.requireNonNull(inventory, "inventory");
         this.outbox = Objects.requireNonNull(outbox, "outbox");
+        this.refunds = Objects.requireNonNull(refunds, "refunds");
+        this.orderItems = Objects.requireNonNull(orderItems, "orderItems");
+        this.alerts = Objects.requireNonNull(alerts, "alerts");
         this.gateway = Objects.requireNonNull(gateway, "gateway");
         this.entityManager = Objects.requireNonNull(entityManager, "entityManager");
         this.clock = Objects.requireNonNull(clock, "clock");
@@ -360,7 +374,7 @@ public class PaymentPipeline {
             GatewayObservation observation,
             Claimed claimed) {
         Map<String, Object> detail = detail(command, decision, observation, claimed);
-        applyActions(decision.actions(), snapshot, command, decision, detail);
+        applyActions(decision.actions(), snapshot, command, decision, claimed, detail);
         audits.record(
                 snapshot.id(),
                 command.event().name(),
@@ -379,10 +393,16 @@ public class PaymentPipeline {
             GatewayObservation observation,
             Claimed claimed) {
         Map<String, Object> detail = detail(command, decision, observation, claimed);
-        applyActions(decision.actions(), snapshot, command, decision, detail);
+        applyActions(decision.actions(), snapshot, command, decision, claimed, detail);
+        // Idempotent repeats are recorded under a distinct event name so the first accepted
+        // transition stays the single audit fact per event; the row itself is still written.
+        String event =
+                decision.kind() == TransitionKind.IDEMPOTENT
+                        ? command.event().name() + "_DUPLICATE"
+                        : command.event().name();
         audits.record(
                 snapshot.id(),
-                command.event().name(),
+                event,
                 snapshot.status(),
                 decision.target(),
                 decision.kind().name(),
@@ -407,6 +427,7 @@ public class PaymentPipeline {
             OrderSnapshot snapshot,
             TriggerCommand command,
             TransitionDecision decision,
+            Claimed claimed,
             Map<String, Object> detail) {
         for (ActionType action : actions) {
             switch (action) {
@@ -421,24 +442,24 @@ public class PaymentPipeline {
                     inventory.consume(snapshot.id());
                     detail.put("inventory", "CONSUMED");
                 }
-                case ENQUEUE_REFUND -> enqueueOutbox(TASK_REFUND, snapshot, command, decision);
+                case ENQUEUE_REFUND -> {
+                    Map<String, Object> refundDetail =
+                            enqueueRefund(snapshot, decision, claimed, detail);
+                    enqueueOutbox(
+                            TASK_REFUND, snapshot, command, decision, refundDetail);
+                }
                 case ENQUEUE_STATUS_CHECK ->
-                        enqueueOutbox(TASK_STATUS_CHECK, snapshot, command, decision);
+                        enqueueOutbox(
+                                TASK_STATUS_CHECK, snapshot, command, decision, Map.of());
                 case ENQUEUE_CLOSE_ORDER ->
-                        enqueueOutbox(TASK_CLOSE_ORDER, snapshot, command, decision);
+                        enqueueOutbox(
+                                TASK_CLOSE_ORDER, snapshot, command, decision, Map.of());
                 case RAISE_ALERT -> {
-                    log.warn(
-                            "Payment pipeline alert: order={} event={} reason={}",
-                            snapshot.orderNo(),
-                            command.event(),
-                            decision.reason());
+                    alerts.raise(decision.reason(), detail);
                     detail.put("alert", true);
                     detail.put("alertReason", decision.reason());
                 }
-                // Extension points owned by later tasks.
-                case ALLOCATE_PAID_AMOUNT -> {
-                    // Task 16: allocate the actual paid amount across items pro-rata.
-                }
+                case ALLOCATE_PAID_AMOUNT -> allocatePaidAmount(snapshot, claimed, detail);
                 case REFRESH_READ_CACHE -> {
                     // Task 16/19: refresh cache:order:{orderNo} after commit.
                 }
@@ -453,7 +474,8 @@ public class PaymentPipeline {
             String taskType,
             OrderSnapshot snapshot,
             TriggerCommand command,
-            TransitionDecision decision) {
+            TransitionDecision decision,
+            Map<String, Object> extra) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("orderId", snapshot.id());
         payload.put("orderNo", snapshot.orderNo());
@@ -462,6 +484,7 @@ public class PaymentPipeline {
         if (command.actor() != null) {
             payload.put("actor", command.actor());
         }
+        payload.putAll(extra);
 
         OutboxEventEntity row = new OutboxEventEntity();
         row.setAggregateType(ORDER_AGGREGATE_TYPE);
@@ -472,6 +495,95 @@ public class PaymentPipeline {
         row.setRetryCount(0);
         row.setNextRetryAt(clock.instant());
         outbox.save(row);
+    }
+
+    /**
+     * Creates the order-level refund required by an abnormal refunding transition and returns the
+     * extra outbox fields that identify it.
+     *
+     * <p>Item refunds (rule 12) create their own refund aggregate in a later task; this method only
+     * acts when the FSM target is {@code ABNORMAL_REFUNDING}. The refund covers the actual paid
+     * amount, never the order amount, and is idempotent per order.
+     */
+    private Map<String, Object> enqueueRefund(
+            OrderSnapshot snapshot,
+            TransitionDecision decision,
+            Claimed claimed,
+            Map<String, Object> detail) {
+        if (decision.target() != OrderState.ABNORMAL_REFUNDING) {
+            return Map.of();
+        }
+        Long actualPaidMinor =
+                claimed.paidAmountMinor() != null
+                        ? claimed.paidAmountMinor()
+                        : snapshot.paidAmountMinor();
+        if (actualPaidMinor == null) {
+            alerts.raise("ABNORMAL_REFUND_AMOUNT_UNKNOWN", detail);
+            return Map.of();
+        }
+
+        List<RefundOrderEntity> existing = refunds.findByOrderId(snapshot.id());
+        for (RefundOrderEntity refund : existing) {
+            if (refund.getItem() == null) {
+                return refundOutboxFields(refund);
+            }
+        }
+
+        RefundOrderEntity refund = new RefundOrderEntity();
+        refund.setRefundId(REFUND_ID_PREFIX + snapshot.orderNo());
+        refund.setOrder(entityManager.getReference(OrderEntity.class, snapshot.id()));
+        refund.setAmountMinor(actualPaidMinor);
+        refund.setRefundedQty(0);
+        refund.setStatus(RefundStatus.IN_FLIGHT);
+        refunds.saveAndFlush(refund);
+        detail.put("refundId", refund.getRefundId());
+        detail.put("refundAmountMinor", refund.getAmountMinor());
+        return refundOutboxFields(refund);
+    }
+
+    private static Map<String, Object> refundOutboxFields(RefundOrderEntity refund) {
+        Map<String, Object> fields = new LinkedHashMap<>();
+        fields.put("refundId", refund.getRefundId());
+        fields.put("refundType", REFUND_TYPE_ABNORMAL);
+        fields.put("refundAmountMinor", refund.getAmountMinor());
+        return fields;
+    }
+
+    /**
+     * Allocates the actual paid amount across the order items pro-rata.
+     *
+     * <p>Weights are item totals (unit price times quantity), so discounts and price adjustments
+     * are spread proportionally. The {@link AmountAllocator} guarantee means the shares sum exactly
+     * to the paid amount. The order lock makes the read-modify-write safe.
+     */
+    private void allocatePaidAmount(
+            OrderSnapshot snapshot, Claimed claimed, Map<String, Object> detail) {
+        Long paidAmountMinor = claimed.paidAmountMinor();
+        if (paidAmountMinor == null) {
+            return;
+        }
+        List<OrderItemEntity> items = orderItems.findByOrderId(snapshot.id());
+        if (items.isEmpty()) {
+            return;
+        }
+        List<Long> weights =
+                items.stream()
+                        .map(
+                                item -> {
+                                    long weight =
+                                            Math.multiplyExact(
+                                                    item.getUnitPriceMinor(), (long) item.getQty());
+                                    return weight > 0 ? weight : (long) item.getQty();
+                                })
+                        .toList();
+        List<Long> shares = AmountAllocator.allocate(paidAmountMinor, weights);
+        for (int i = 0; i < items.size(); i++) {
+            OrderItemEntity item = items.get(i);
+            item.setRefundableQty(item.getQty());
+            item.setRefundableAmountMinor(shares.get(i));
+        }
+        orderItems.saveAllAndFlush(items);
+        detail.put("allocatedPaidAmountMinor", paidAmountMinor);
     }
 
     private static Map<String, Object> detail(
