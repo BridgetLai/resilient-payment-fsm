@@ -294,11 +294,14 @@ arrives as rule 10 auto-reversal, which is why the observation may live outside 
 
 ### 5.6 Webhook security
 
-- `WebhookCanonicalizer` sorts parameters by key, excludes `sign` and `sign_type`, and joins
-  `key=value` pairs with `&`.
+- `WebhookCanonicalizer` builds `timestamp + "\n" + nonce + "\n" + rawBody` (UTF-8), matching the
+  API contract. Vendor-specific adapters may canonicalize their own parameter form before calling
+  the verifier.
 - `HmacSha256Verifier` and `Rsa2Verifier` implement a common `SignatureVerifier`; comparison uses
   `MessageDigest.isEqual`.
 - `ReplayGuard` parses the epoch-second `timestamp` and rejects deviations over 300 seconds.
+  Nonces are stored for 600 seconds (twice the window), so a future-dated timestamp cannot outlive
+  its nonce.
 - Algorithm and keys come from configuration; secrets are environment variables, never committed.
 - A valid callback is persisted in `t_webhook_callback` before dispatch so duplicates and unknown
   refund IDs remain replayable.

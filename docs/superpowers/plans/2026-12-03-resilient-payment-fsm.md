@@ -710,7 +710,7 @@ Expected: FAIL with missing security classes.
 
 - [ ] **Step 3: Implement the verifiers and replay guard**
 
-Canonical string is `timestamp + "\n" + nonce + "\n" + rawBody` decoded as UTF-8. Use `Mac` for HMAC and `Signature` for RSA2. Compare with `MessageDigest.isEqual`. Store nonces in Redis with a 300-second TTL; reject timestamps outside ±300 seconds. Whitelist algorithms from `SecurityProperties`; never trust `sign_type` from the payload.
+Canonical string is `timestamp + "\n" + nonce + "\n" + rawBody` decoded as UTF-8. Use `Mac` for HMAC and `Signature` for RSA2. Compare with `MessageDigest.isEqual`. Store nonces in Redis with a 600-second TTL (twice the ±300-second window), so a future-dated timestamp cannot outlive its nonce; reject timestamps outside ±300 seconds. Whitelist algorithms from `SecurityProperties`; never trust `sign_type` from the payload.
 
 - [ ] **Step 4: Run it to verify it passes**
 
