@@ -1,0 +1,28 @@
+package com.resilientpay.payment.fsm;
+
+/**
+ * Side effects a caller must apply after a transition decision.
+ *
+ * <p>The FSM only names actions; it never performs I/O. Later layers translate every action into
+ * persistence, outbox, cache, or alert work inside the order transaction.
+ */
+public enum ActionType {
+    /** Persist the actual paid amount and allocate it across order items pro-rata. */
+    ALLOCATE_PAID_AMOUNT,
+    /** Consume the inventory reserved for the order. */
+    CONSUME_INVENTORY,
+    /** Release the inventory reserved for the order. */
+    RELEASE_INVENTORY,
+    /** Enqueue an outbox refund task. */
+    ENQUEUE_REFUND,
+    /** Enqueue an outbox gateway status-check task. */
+    ENQUEUE_STATUS_CHECK,
+    /** Enqueue the asynchronous system cleanup close of the gateway order. */
+    ENQUEUE_CLOSE_ORDER,
+    /** Raise an operations alert. */
+    RAISE_ALERT,
+    /** Refresh the Redis read cache for the order. */
+    REFRESH_READ_CACHE,
+    /** Write an audit entry. */
+    AUDIT
+}
