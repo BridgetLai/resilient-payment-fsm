@@ -1,0 +1,8 @@
+demo:
+  enabled: true
+
+security:
+  webhook-secret: dev-secret
+
+payment-timeout: 20s
+pay-failed-grace: 2s
