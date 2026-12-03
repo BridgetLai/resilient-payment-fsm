@@ -12,6 +12,7 @@ import java.security.Signature;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -54,7 +55,8 @@ class WebhookSecurityTest extends AbstractIntegrationTest {
                         RedisKeys.webhookNonce("same"),
                         RedisKeys.webhookNonce("service-nonce"),
                         RedisKeys.webhookNonce("bad-signature-nonce"),
-                        RedisKeys.webhookNonce("rsa-nonce")));
+                        RedisKeys.webhookNonce("rsa-nonce"),
+                        RedisKeys.webhookNonce("ttl-check-nonce")));
     }
 
     @Test
@@ -90,6 +92,22 @@ class WebhookSecurityTest extends AbstractIntegrationTest {
         replayGuard.checkAndStore(now.getEpochSecond(), "same");
         assertThatThrownBy(() -> replayGuard.checkAndStore(now.getEpochSecond(), "same"))
                 .isInstanceOf(ReplayRejectedException.class);
+    }
+
+    @Test
+    void nonceOutlivesFutureDatedTimestampUntilItExpires() {
+        // A timestamp at the forward edge is valid for 600 s from now, so its nonce must last
+        // at least that long; otherwise a replay could pass the timestamp check after expiry.
+        replayGuard.checkAndStore(
+                now.plusSeconds(ReplayGuard.WINDOW_SECONDS).getEpochSecond(), "ttl-check-nonce");
+
+        Long ttlSeconds =
+                redisTemplate.getExpire(
+                        RedisKeys.webhookNonce("ttl-check-nonce"), TimeUnit.SECONDS);
+        assertThat(ttlSeconds)
+                .isNotNull()
+                // Redis rounds the remaining TTL down, so allow one second of rounding.
+                .isGreaterThanOrEqualTo(2 * ReplayGuard.WINDOW_SECONDS - 1);
     }
 
     @Test
