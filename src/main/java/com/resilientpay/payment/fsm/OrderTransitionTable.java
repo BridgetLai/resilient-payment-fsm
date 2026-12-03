@@ -17,12 +17,20 @@ import static com.resilientpay.payment.fsm.TransitionKind.NEEDS_QUERY;
 import static com.resilientpay.payment.fsm.TransitionKind.RETRYABLE;
 import static com.resilientpay.payment.fsm.TransitionOutcome.MOVE;
 import static com.resilientpay.payment.fsm.TransitionOutcome.SAME_STATE;
+import static com.resilientpay.payment.domain.order.OrderEvent.APPLY_ITEM_REFUND;
 import static com.resilientpay.payment.domain.order.OrderEvent.EXPIRE;
 import static com.resilientpay.payment.domain.order.OrderEvent.FORCE_CLOSE;
 import static com.resilientpay.payment.domain.order.OrderEvent.MANUAL_CANCEL;
+import static com.resilientpay.payment.domain.order.OrderEvent.MANUAL_REFUND_RESOLVED;
 import static com.resilientpay.payment.domain.order.OrderEvent.PAY_SUCCESS;
+import static com.resilientpay.payment.domain.order.OrderEvent.RECONCILE_CONFIRMED_UNPAID;
+import static com.resilientpay.payment.domain.order.OrderEvent.REFUND_CALLBACK_FAILED;
+import static com.resilientpay.payment.domain.order.OrderEvent.REFUND_CALLBACK_SUCCESS;
+import static com.resilientpay.payment.domain.order.OrderEvent.REFUND_FAILED_EXHAUSTED;
+import static com.resilientpay.payment.domain.order.OrderEvent.REFUND_REJECTED;
 import static com.resilientpay.payment.domain.order.OrderEvent.RESOLVE_MISMATCH;
 import static com.resilientpay.payment.domain.order.OrderEvent.RETRY_PAYMENT;
+import static com.resilientpay.payment.domain.order.OrderEvent.STATUS_CHECK;
 import static com.resilientpay.payment.domain.order.OrderState.ABNORMAL_REFUNDING;
 import static com.resilientpay.payment.domain.order.OrderState.AMOUNT_MISMATCH;
 import static com.resilientpay.payment.domain.order.OrderState.CLOSED;
@@ -35,6 +43,7 @@ import static com.resilientpay.payment.domain.order.OrderState.PAYING;
 import static com.resilientpay.payment.domain.order.OrderState.REFUNDING;
 import static com.resilientpay.payment.domain.order.OrderState.REFUND_MANUAL_REQUIRED;
 
+import com.resilientpay.payment.domain.context.ManualResolutionOutcome;
 import com.resilientpay.payment.domain.context.TransitionContext;
 import com.resilientpay.payment.domain.order.GatewayObservation;
 import com.resilientpay.payment.domain.order.ObservationStatus;
@@ -72,6 +81,14 @@ public final class OrderTransitionTable {
             Set.of(ENQUEUE_REFUND, RELEASE_INVENTORY, AUDIT);
     private static final Set<ActionType> ANOMALY_ACTIONS = Set.of(RAISE_ALERT, AUDIT);
     private static final Set<ActionType> DUPLICATE_PAYMENT_ACTIONS = Set.of(RAISE_ALERT, AUDIT);
+    private static final Set<ActionType> REFUND_INITIATION_ACTIONS =
+            Set.of(ENQUEUE_REFUND, AUDIT);
+    private static final Set<ActionType> REFUND_SETTLEMENT_ACTIONS = Set.of(AUDIT);
+    private static final Set<ActionType> REFUND_MANUAL_ACTIONS = Set.of(RAISE_ALERT, AUDIT);
+    private static final Set<ActionType> RECONCILE_PAYING_EXHAUSTED_ACTIONS =
+            Set.of(RELEASE_INVENTORY, RAISE_ALERT, AUDIT);
+    private static final Set<ActionType> RECONCILE_STAY_EXHAUSTED_ACTIONS =
+            Set.of(RAISE_ALERT, AUDIT);
 
     private static final Predicate<TransitionContext> ALWAYS = context -> true;
     private static final Predicate<TransitionContext> AMOUNT_MATCH = TransitionContext::amountMatch;
@@ -103,6 +120,44 @@ public final class OrderTransitionTable {
             context -> context.channelTxId() != null
                     && !context.channelTxId().equals(context.order().channelTxId());
 
+    private static final Predicate<TransitionContext> ITEM_REFUND_ALLOWED =
+            RefundGuards::itemRefundAllowed;
+    private static final Predicate<TransitionContext> REFUND_CALLBACK_MATCHES =
+            RefundGuards::refundCallbackMatches;
+    private static final Predicate<TransitionContext> OTHER_REFUND_IN_FLIGHT =
+            RefundGuards::otherRefundInFlight;
+    private static final Predicate<TransitionContext> NO_OTHER_REFUND_IN_FLIGHT =
+            OTHER_REFUND_IN_FLIGHT.negate();
+    private static final Predicate<TransitionContext> REFUND_FULLY_SETTLED =
+            RefundGuards::fullySettled;
+    private static final Predicate<TransitionContext> REFUND_PARTIALLY_SETTLED =
+            RefundGuards::partiallySettled;
+    private static final Predicate<TransitionContext> REFUND_INVARIANT_BROKEN =
+            RefundGuards::settlementInvariantBroken;
+    private static final Predicate<TransitionContext> ABNORMAL_SETTLEMENT_COMPLETE =
+            RefundGuards::abnormalSettlementComplete;
+    private static final Predicate<TransitionContext> RETRY_EXHAUSTED =
+            RefundGuards::retryExhausted;
+    private static final Predicate<TransitionContext> OBSERVATION_CLOSED =
+            context -> RefundGuards.observationIs(context, ObservationStatus.CLOSED);
+    private static final Predicate<TransitionContext> RESOLUTION_COMPLETED =
+            context -> RefundGuards.manualResolutionIs(
+                    context, ManualResolutionOutcome.REFUND_COMPLETED);
+    private static final Predicate<TransitionContext> RESOLUTION_AMOUNT_COMPLETE =
+            context -> {
+                long paidAmountMinor = RefundGuards.paidAmountMinor(context);
+                return paidAmountMinor > 0
+                        && RefundGuards.totalSettledMinor(context) == paidAmountMinor;
+            };
+    private static final Predicate<TransitionContext> RESOLUTION_COMPLETED_FULL =
+            RESOLUTION_COMPLETED.and(RESOLUTION_AMOUNT_COMPLETE);
+    private static final Predicate<TransitionContext> RESOLUTION_COMPLETED_PARTIAL =
+            RESOLUTION_COMPLETED.and(RESOLUTION_AMOUNT_COMPLETE.negate());
+    private static final Predicate<TransitionContext> RESOLUTION_WRITTEN_OFF =
+            context -> RefundGuards.manualResolutionIs(
+                            context, ManualResolutionOutcome.WRITTEN_OFF)
+                    && context.approvalValid();
+
     private static final OrderState PAY_FAILED_STATE = OrderState.PAY_FAILED;
     private static final OrderEvent PAY_FAILED_EVENT = OrderEvent.PAY_FAILED;
 
@@ -127,6 +182,32 @@ public final class OrderTransitionTable {
     private static final String R9_DUPLICATE_FAILED = "DUPLICATE_PAY_FAILED";
     private static final String R10_ABNORMAL_REFUND = "LATE_PAY_SUCCESS_ABNORMAL_REFUND";
     private static final String R11_RESOLVED = "RESOLVE_MISMATCH_APPROVED";
+    private static final String R12_START = "ITEM_REFUND_GUARDS_PASSED";
+    private static final String R12_NOT_ALLOWED = "ITEM_REFUND_REQUIRES_SETTLED_PAYMENT";
+    private static final String R13A_OTHER_IN_FLIGHT = "REFUND_SETTLED_OTHERS_IN_FLIGHT";
+    private static final String R13B_FULL = "REFUND_SETTLED_FULL";
+    private static final String R13C_PARTIAL = "REFUND_SETTLED_PARTIAL";
+    private static final String R13D_INVARIANT = "REFUND_SETTLED_INVARIANT_VIOLATION";
+    private static final String R13E_ABNORMAL_FULL = "ABNORMAL_REFUND_SETTLED_FULL";
+    private static final String R13E_ABNORMAL_MISMATCH = "ABNORMAL_REFUND_SETTLED_PARTIAL";
+    private static final String R13F_DUPLICATE = "DUPLICATE_REFUND_CALLBACK";
+    private static final String R13_INVALID_CALLBACK = "REFUND_CALLBACK_UNMATCHED";
+    private static final String R14A_RETRYABLE = "REFUND_CALLBACK_FAILED_RETRYABLE";
+    private static final String R14B_REJECTED = "REFUND_REJECTED_NON_RETRYABLE";
+    private static final String R14C_EXHAUSTED = "REFUND_RETRIES_EXHAUSTED";
+    private static final String R15A_SETTLEMENT_RECORDED = "MANUAL_REFUND_CALLBACK_RECORDED";
+    private static final String R15B_FULL = "MANUAL_REFUND_RESOLVED_FULL";
+    private static final String R15B_PARTIAL = "MANUAL_REFUND_RESOLVED_PARTIAL";
+    private static final String R15C_WRITTEN_OFF = "MANUAL_REFUND_WRITTEN_OFF";
+    private static final String R16A_PAID = "STATUS_CHECK_PAID_MATCH";
+    private static final String R16B_MISMATCH = "STATUS_CHECK_PAID_MISMATCH";
+    private static final String R16C_UNPAID = "STATUS_CHECK_CONFIRMED_UNPAID";
+    private static final String R16D_ABNORMAL = "STATUS_CHECK_PAID_AFTER_TERMINAL";
+    private static final String R16E_CLEARED = "RECONCILE_CONFIRMED_CLOSED_UNPAID";
+    private static final String R16E_NOT_CLOSED = "RECONCILE_REQUIRES_CONFIRMED_CLOSED";
+    private static final String R16F_PAYING_EXHAUSTED = "STATUS_CHECK_EXHAUSTED_PAYING";
+    private static final String R16F_STAY_EXHAUSTED = "STATUS_CHECK_EXHAUSTED_KEEP_STATE";
+    private static final String R16_RETRYABLE = "STATUS_CHECK_RETRYABLE";
 
     /**
      * Builds an immutable transition table.
@@ -137,6 +218,8 @@ public final class OrderTransitionTable {
         Map<OrderState, Map<OrderEvent, List<Transition>>> table =
                 new EnumMap<>(OrderState.class);
         paymentTransitions(table);
+        refundTransitions(table);
+        reconciliationTransitions(table);
         return freeze(table);
     }
 
@@ -152,6 +235,146 @@ public final class OrderTransitionTable {
         registerAbnormalRefunding(table);
         registerRefundingStates(table);
         registerRefundManualRequired(table);
+    }
+
+    private static void refundTransitions(
+            Map<OrderState, Map<OrderEvent, List<Transition>>> table) {
+        registerItemRefundInitiation(table);
+        registerRefundSettlement(table);
+        registerRefundFailures(table);
+        registerManualRefundResolution(table);
+    }
+
+    private static void reconciliationTransitions(
+            Map<OrderState, Map<OrderEvent, List<Transition>>> table) {
+        registerPayingReconciliation(table);
+        registerTerminalReconciliation(table);
+    }
+
+    private static void registerItemRefundInitiation(
+            Map<OrderState, Map<OrderEvent, List<Transition>>> table) {
+        // Rule 12: item refunds only start from a settled payment, and the item itself must still
+        // have the requested quantity and money available.
+        for (OrderState from : List.of(PAID, PARTIAL_REFUNDED, REFUNDING)) {
+            move(table, from, APPLY_ITEM_REFUND, ITEM_REFUND_ALLOWED, REFUNDING, ACCEPT,
+                    REFUND_INITIATION_ACTIONS, R12_START);
+        }
+        for (OrderState from : List.of(
+                PAYING,
+                AMOUNT_MISMATCH,
+                PAY_FAILED_STATE,
+                CLOSED,
+                EXPIRED,
+                FORCE_CLOSED,
+                ABNORMAL_REFUNDING,
+                FULL_REFUNDED,
+                REFUND_MANUAL_REQUIRED)) {
+            reject(table, from, APPLY_ITEM_REFUND, R12_NOT_ALLOWED);
+        }
+    }
+
+    private static void registerRefundSettlement(
+            Map<OrderState, Map<OrderEvent, List<Transition>>> table) {
+        // Rule 13a-13d: a matching success callback settles one refund. While another refund is
+        // still in flight the order stays REFUNDING; otherwise the quantity/money invariant decides
+        // between a full refund, a partial refund, and manual intervention.
+        same(table, REFUNDING, REFUND_CALLBACK_SUCCESS,
+                REFUND_CALLBACK_MATCHES.and(OTHER_REFUND_IN_FLIGHT), ACCEPT,
+                REFUND_SETTLEMENT_ACTIONS, R13A_OTHER_IN_FLIGHT);
+        move(table, REFUNDING, REFUND_CALLBACK_SUCCESS,
+                REFUND_CALLBACK_MATCHES.and(NO_OTHER_REFUND_IN_FLIGHT).and(REFUND_FULLY_SETTLED),
+                FULL_REFUNDED, ACCEPT, REFUND_SETTLEMENT_ACTIONS, R13B_FULL);
+        move(table, REFUNDING, REFUND_CALLBACK_SUCCESS,
+                REFUND_CALLBACK_MATCHES.and(NO_OTHER_REFUND_IN_FLIGHT)
+                        .and(REFUND_PARTIALLY_SETTLED),
+                PARTIAL_REFUNDED, ACCEPT, REFUND_SETTLEMENT_ACTIONS, R13C_PARTIAL);
+        move(table, REFUNDING, REFUND_CALLBACK_SUCCESS,
+                REFUND_CALLBACK_MATCHES.and(NO_OTHER_REFUND_IN_FLIGHT)
+                        .and(REFUND_INVARIANT_BROKEN),
+                REFUND_MANUAL_REQUIRED, ACCEPT, REFUND_MANUAL_ACTIONS, R13D_INVARIANT);
+
+        // Rule 13e: abnormal refunds are order-level, so only the settled amount matters.
+        move(table, ABNORMAL_REFUNDING, REFUND_CALLBACK_SUCCESS,
+                REFUND_CALLBACK_MATCHES.and(ABNORMAL_SETTLEMENT_COMPLETE), FULL_REFUNDED, ACCEPT,
+                REFUND_SETTLEMENT_ACTIONS, R13E_ABNORMAL_FULL);
+        move(table, ABNORMAL_REFUNDING, REFUND_CALLBACK_SUCCESS, REFUND_CALLBACK_MATCHES,
+                REFUND_MANUAL_REQUIRED, ACCEPT, REFUND_MANUAL_ACTIONS, R13E_ABNORMAL_MISMATCH);
+
+        // An unknown refund id or a mismatched amount is stored for replay and alerted, but never
+        // changes state and never produces a server error.
+        same(table, REFUNDING, REFUND_CALLBACK_SUCCESS, ALWAYS, ANOMALY_ALERT, ANOMALY_ACTIONS,
+                R13_INVALID_CALLBACK);
+        same(table, ABNORMAL_REFUNDING, REFUND_CALLBACK_SUCCESS, ALWAYS, ANOMALY_ALERT,
+                ANOMALY_ACTIONS, R13_INVALID_CALLBACK);
+
+        // Rule 13f: a callback for an already settled refund is an idempotent no-op.
+        for (OrderState state : List.of(PAID, PARTIAL_REFUNDED, FULL_REFUNDED)) {
+            same(table, state, REFUND_CALLBACK_SUCCESS, ALWAYS, IDEMPOTENT, AUDIT_ONLY,
+                    R13F_DUPLICATE);
+        }
+    }
+
+    private static void registerRefundFailures(
+            Map<OrderState, Map<OrderEvent, List<Transition>>> table) {
+        for (OrderState from : List.of(REFUNDING, ABNORMAL_REFUNDING)) {
+            // Rule 14a: a retryable channel failure keeps the refund in flight.
+            same(table, from, REFUND_CALLBACK_FAILED, ALWAYS, RETRYABLE, AUDIT_ONLY,
+                    R14A_RETRYABLE);
+            // Rule 14b: a non-retryable rejection needs manual handling.
+            move(table, from, REFUND_REJECTED, ALWAYS, REFUND_MANUAL_REQUIRED, ACCEPT,
+                    REFUND_MANUAL_ACTIONS, R14B_REJECTED);
+            // Rule 14c: exhausting the retry budget also needs manual handling.
+            move(table, from, REFUND_FAILED_EXHAUSTED, RETRY_EXHAUSTED, REFUND_MANUAL_REQUIRED,
+                    ACCEPT, REFUND_MANUAL_ACTIONS, R14C_EXHAUSTED);
+        }
+    }
+
+    private static void registerManualRefundResolution(
+            Map<OrderState, Map<OrderEvent, List<Transition>>> table) {
+        // Rule 15a: a settlement callback while manual handling is frozen is recorded, not applied.
+        same(table, REFUND_MANUAL_REQUIRED, REFUND_CALLBACK_SUCCESS, ALWAYS, IDEMPOTENT,
+                AUDIT_ONLY, R15A_SETTLEMENT_RECORDED);
+        // Rule 15b: an operator confirmation closes the manual freeze.
+        move(table, REFUND_MANUAL_REQUIRED, MANUAL_REFUND_RESOLVED, RESOLUTION_COMPLETED_FULL,
+                FULL_REFUNDED, ACCEPT, REFUND_SETTLEMENT_ACTIONS, R15B_FULL);
+        move(table, REFUND_MANUAL_REQUIRED, MANUAL_REFUND_RESOLVED, RESOLUTION_COMPLETED_PARTIAL,
+                PARTIAL_REFUNDED, ACCEPT, REFUND_SETTLEMENT_ACTIONS, R15B_PARTIAL);
+        // Rule 15c: an approved write-off keeps the state terminal for reporting.
+        same(table, REFUND_MANUAL_REQUIRED, MANUAL_REFUND_RESOLVED, RESOLUTION_WRITTEN_OFF,
+                ACCEPT, AUDIT_ONLY, R15C_WRITTEN_OFF);
+    }
+
+    private static void registerPayingReconciliation(
+            Map<OrderState, Map<OrderEvent, List<Transition>>> table) {
+        // Rule 16a-16c: a status check resolves a stale PAYING order from the gateway result.
+        move(table, PAYING, STATUS_CHECK, PAID_AND_MATCH, PAID, ACCEPT, PAID_ACTIONS, R16A_PAID);
+        move(table, PAYING, STATUS_CHECK, PAID_AND_MISMATCH, AMOUNT_MISMATCH, ACCEPT,
+                MISMATCH_ACTIONS, R16B_MISMATCH);
+        move(table, PAYING, STATUS_CHECK, CONFIRMED_UNPAID, EXPIRED, ACCEPT, RELEASED_ACTIONS,
+                R16C_UNPAID);
+        // Rule 16f: once retries are exhausted, expire with a reconciliation flag and alert.
+        move(table, PAYING, STATUS_CHECK, RETRY_EXHAUSTED, EXPIRED, NEEDS_QUERY,
+                RECONCILE_PAYING_EXHAUSTED_ACTIONS, R16F_PAYING_EXHAUSTED);
+        same(table, PAYING, STATUS_CHECK, ALWAYS, RETRYABLE, AUDIT_ONLY, R16_RETRYABLE);
+    }
+
+    private static void registerTerminalReconciliation(
+            Map<OrderState, Map<OrderEvent, List<Transition>>> table) {
+        for (OrderState from : List.of(FORCE_CLOSED, EXPIRED)) {
+            // Rule 16d: a terminal order that turns out paid must be refunded in full.
+            move(table, from, STATUS_CHECK, OBSERVATION_PAID, ABNORMAL_REFUNDING, ACCEPT,
+                    ABNORMAL_REFUND_ACTIONS, R16D_ABNORMAL);
+            // Rule 16f: exhausted checks keep the terminal state and the reconciliation flag.
+            same(table, from, STATUS_CHECK, RETRY_EXHAUSTED, NEEDS_QUERY,
+                    RECONCILE_STAY_EXHAUSTED_ACTIONS, R16F_STAY_EXHAUSTED);
+            same(table, from, STATUS_CHECK, ALWAYS, RETRYABLE, AUDIT_ONLY, R16_RETRYABLE);
+            // Rule 16e: only a gateway-confirmed closed (and therefore unpaid) observation clears
+            // reconciliation. An UNPAID result means the gateway order is still open, so it is
+            // rejected and need_reconcile is preserved.
+            same(table, from, RECONCILE_CONFIRMED_UNPAID, OBSERVATION_CLOSED, ACCEPT, AUDIT_ONLY,
+                    R16E_CLEARED);
+            reject(table, from, RECONCILE_CONFIRMED_UNPAID, R16E_NOT_CLOSED);
+        }
     }
 
     private static void registerPaying(

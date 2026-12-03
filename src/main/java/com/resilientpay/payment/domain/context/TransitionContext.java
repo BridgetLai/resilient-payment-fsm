@@ -26,6 +26,10 @@ import java.util.List;
  * @param approvalValid whether the required risk or operations approval is recorded
  * @param retryCount current retry count
  * @param maxRetryCount retry limit
+ * @param applyQty quantity requested by an item refund, or {@code null} for other events
+ * @param refundAmountMinor refund amount requested or settled by a refund event, or {@code null}
+ * @param refundId gateway refund identifier carried by a refund callback, or {@code null}
+ * @param manualResolutionOutcome operator outcome for a manual refund resolution, or {@code null}
  * @param now current UTC time
  */
 public record TransitionContext(
@@ -43,6 +47,10 @@ public record TransitionContext(
         boolean approvalValid,
         int retryCount,
         int maxRetryCount,
+        Integer applyQty,
+        Long refundAmountMinor,
+        String refundId,
+        ManualResolutionOutcome manualResolutionOutcome,
         Instant now) {
 
     public TransitionContext {

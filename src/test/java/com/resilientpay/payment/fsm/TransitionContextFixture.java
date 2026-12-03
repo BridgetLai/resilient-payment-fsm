@@ -1,5 +1,6 @@
 package com.resilientpay.payment.fsm;
 
+import com.resilientpay.payment.domain.context.ManualResolutionOutcome;
 import com.resilientpay.payment.domain.context.TransitionContext;
 import com.resilientpay.payment.domain.order.GatewayObservation;
 import com.resilientpay.payment.domain.order.ObservationStatus;
@@ -65,8 +66,10 @@ final class TransitionContextFixture {
     private int retryCount = 0;
     private int maxRetryCount = 3;
     private GatewayObservation observation = null;
-    private int applyQty = 0;
-    private long refundAmountMinor = 0L;
+    private Integer applyQty = null;
+    private Long refundAmountMinor = null;
+    private String refundId = null;
+    private ManualResolutionOutcome manualResolutionOutcome = null;
     private final List<RefundSnapshot> refunds = new ArrayList<>();
 
     private TransitionContextFixture() {}
@@ -204,40 +207,61 @@ final class TransitionContextFixture {
         return this;
     }
 
-    /** Records one settled refund of {@code amountMinor} on the order. */
+    /** Sets the gateway refund identifier carried by a refund callback. */
+    TransitionContextFixture refundId(String refundId) {
+        this.refundId = refundId;
+        return this;
+    }
+
+    /** Sets the operator outcome for a manual refund resolution event. */
+    TransitionContextFixture manualResolution(ManualResolutionOutcome outcome) {
+        this.manualResolutionOutcome = outcome;
+        return this;
+    }
+
+    /**
+     * Registers the in-flight refund that the incoming success callback settles at {@code
+     * amountMinor}, and pins the callback's refund id and settled amount.
+     */
     TransitionContextFixture settledRefund(long amountMinor) {
+        String id = addRefund(amountMinor, RefundStatus.IN_FLIGHT);
+        this.refundId = id;
+        this.refundAmountMinor = amountMinor;
+        return this;
+    }
+
+    /** Records a refund that already settled before the current event. */
+    TransitionContextFixture priorSettledRefund(long amountMinor) {
+        addRefund(amountMinor, RefundStatus.REFUND_SUCCESS);
+        return this;
+    }
+
+    /** Records an unrelated refund that is still in flight. */
+    TransitionContextFixture otherInFlightRefund(long amountMinor) {
+        addRefund(amountMinor, RefundStatus.IN_FLIGHT);
+        return this;
+    }
+
+    private String addRefund(long amountMinor, RefundStatus status) {
+        String refundId = "RF-" + (refunds.size() + 1);
         refunds.add(new RefundSnapshot(
                 refunds.size() + 1L,
-                "RF-" + (refunds.size() + 1),
+                refundId,
                 orderId,
                 null,
                 amountMinor,
                 0,
-                RefundStatus.REFUND_SUCCESS,
+                status,
                 null,
                 1L));
-        return this;
+        return refundId;
     }
 
     TransitionContext build() {
         OrderItemSnapshot item = new OrderItemSnapshot(
                 itemId, sku, itemQty, unitPriceMinor, refundableQty, refundableAmountMinor,
                 itemVersion);
-        List<RefundSnapshot> effectiveRefunds = new ArrayList<>(refunds);
-        if (applyQty > 0 || refundAmountMinor > 0) {
-            // Expose the pending refund request through the refunds list so refund guards can
-            // evaluate it against the item's remaining refundable quantity and amount.
-            effectiveRefunds.add(new RefundSnapshot(
-                    refunds.size() + 101L,
-                    "RF-APPLY",
-                    orderId,
-                    itemId,
-                    refundAmountMinor,
-                    applyQty,
-                    RefundStatus.IN_FLIGHT,
-                    null,
-                    1L));
-        }
+        List<RefundSnapshot> effectiveRefunds = List.copyOf(refunds);
         OrderSnapshot order = new OrderSnapshot(
                 orderId,
                 orderNo,
@@ -272,6 +296,10 @@ final class TransitionContextFixture {
                 approvalValid,
                 retryCount,
                 maxRetryCount,
+                applyQty,
+                refundAmountMinor,
+                refundId,
+                manualResolutionOutcome,
                 NOW);
     }
 
