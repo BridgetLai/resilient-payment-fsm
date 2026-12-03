@@ -35,11 +35,16 @@ public final class JdPayCodeMapper {
     private static final Set<String> NEEDS_QUERY =
             Set.of("00001", "JMPT100016", "99999", "00007", "00019", "00052", "99998");
 
-    /** Signature, parameter, and merchant-configuration errors that retrying cannot fix. */
-    private static final Set<String> NON_RETRYABLE = Set.of("00002", "00003", "00004", "00008");
+    /**
+     * Signature, parameter, merchant-configuration, and definitive customer-action errors that
+     * retrying cannot fix. {@code 00005} means no payment method is available and the customer
+     * must bind a card again.
+     */
+    private static final Set<String> NON_RETRYABLE =
+            Set.of("00002", "00003", "00004", "00005", "00008");
 
     /** System, network, and request-frequency errors that may succeed on retry. */
-    private static final Set<String> RETRYABLE = Set.of("00005", "00006");
+    private static final Set<String> RETRYABLE = Set.of("00006");
 
     private static final Map<String, CloseOutcome> CLOSE_CODES = closeCodes();
 

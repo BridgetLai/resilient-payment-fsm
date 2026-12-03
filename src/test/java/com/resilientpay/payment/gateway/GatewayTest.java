@@ -61,7 +61,7 @@ class GatewayTest {
         assertThat(JdPayCodeMapper.mapCloseCode("00002", "")).isEqualTo(NON_RETRYABLE_FAILURE);
         assertThat(JdPayCodeMapper.mapCloseCode("00003", "")).isEqualTo(NON_RETRYABLE_FAILURE);
         assertThat(JdPayCodeMapper.mapCloseCode("00004", "")).isEqualTo(NON_RETRYABLE_FAILURE);
-        assertThat(JdPayCodeMapper.mapCloseCode("00005", "")).isEqualTo(RETRYABLE_FAILURE);
+        assertThat(JdPayCodeMapper.mapCloseCode("00005", "")).isEqualTo(NON_RETRYABLE_FAILURE);
         assertThat(JdPayCodeMapper.mapCloseCode("00006", "")).isEqualTo(RETRYABLE_FAILURE);
     }
 
@@ -86,7 +86,7 @@ class GatewayTest {
         assertThat(JdPayCodeMapper.mapRefundCode("99998", ""))
                 .isEqualTo(GatewayRefundResult.RefundAcceptance.RETRYABLE_FAILURE);
         assertThat(JdPayCodeMapper.mapRefundCode("00005", ""))
-                .isEqualTo(GatewayRefundResult.RefundAcceptance.RETRYABLE_FAILURE);
+                .isEqualTo(NON_RETRYABLE_REJECTION);
         assertThat(JdPayCodeMapper.mapRefundCode("00006", ""))
                 .isEqualTo(GatewayRefundResult.RefundAcceptance.RETRYABLE_FAILURE);
         assertThat(JdPayCodeMapper.mapRefundCode("VENDOR-NEW-CODE", ""))
