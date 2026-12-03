@@ -84,12 +84,10 @@ public final class OrderTransitionTable {
     private static final Predicate<TransitionContext> CONFIRMED_UNPAID =
             context -> observationIs(context, ObservationStatus.UNPAID)
                     || observationIs(context, ObservationStatus.CLOSED);
-    private static final Predicate<TransitionContext> GATEWAY_UNREACHABLE =
-            context -> observationIs(context, ObservationStatus.UNREACHABLE);
     private static final Predicate<TransitionContext> TIMEOUT_ELAPSED =
             TransitionContext::timeoutElapsed;
-    private static final Predicate<TransitionContext> TIMEOUT_AND_UNREACHABLE =
-            context -> context.timeoutElapsed() && GATEWAY_UNREACHABLE.test(context);
+    private static final Predicate<TransitionContext> TIMEOUT_AND_CONFIRMED_UNPAID =
+            context -> context.timeoutElapsed() && CONFIRMED_UNPAID.test(context);
     private static final Predicate<TransitionContext> TIMEOUT_AND_PAID_AND_MATCH =
             context -> context.timeoutElapsed() && PAID_AND_MATCH.test(context);
     private static final Predicate<TransitionContext> TIMEOUT_AND_PAID_AND_MISMATCH =
@@ -120,7 +118,7 @@ public final class OrderTransitionTable {
     private static final String R5_MISMATCH = "MANUAL_CANCEL_CONFIRMED_PAID_MISMATCH";
     private static final String R5_RETRYABLE = "MANUAL_CANCEL_GATEWAY_UNREACHABLE";
     private static final String R6_EXPIRED = "EXPIRE_CONFIRMED_UNPAID";
-    private static final String R6_UNREACHABLE = "EXPIRE_GATEWAY_UNREACHABLE";
+    private static final String R6_NEEDS_QUERY = "EXPIRE_GATEWAY_UNKNOWN";
     private static final String R6_PAID = "EXPIRE_CONFIRMED_PAID_MATCH";
     private static final String R6_MISMATCH = "EXPIRE_CONFIRMED_PAID_MISMATCH";
     private static final String R7_FORCE_CLOSED = "FORCE_CLOSE_MANAGER_OVERRIDE";
@@ -208,12 +206,13 @@ public final class OrderTransitionTable {
         move(table, PAY_FAILED_STATE, RETRY_PAYMENT, CAN_RETRY, PAYING, ACCEPT, AUDIT_ONLY,
                 R4B_RETRY);
 
-        // Rule 4c: the retry window elapsed, so expire and release inventory; an unreachable
-        // gateway also needs a follow-up status check.
-        move(table, PAY_FAILED_STATE, EXPIRE, TIMEOUT_AND_UNREACHABLE, EXPIRED, NEEDS_QUERY,
-                UNREACHABLE_ACTIONS, R6_UNREACHABLE);
-        move(table, PAY_FAILED_STATE, EXPIRE, TIMEOUT_ELAPSED, EXPIRED, ACCEPT, RELEASED_ACTIONS,
-                R4C_EXPIRED);
+        // Rule 4c: the retry window elapsed, so expire and release inventory. Only a confirmed
+        // unpaid observation allows a plain expiry; an unreachable or unknown result must be
+        // reconciled with a follow-up status check.
+        move(table, PAY_FAILED_STATE, EXPIRE, TIMEOUT_AND_CONFIRMED_UNPAID, EXPIRED, ACCEPT,
+                RELEASED_ACTIONS, R4C_EXPIRED);
+        move(table, PAY_FAILED_STATE, EXPIRE, TIMEOUT_ELAPSED, EXPIRED, NEEDS_QUERY,
+                UNREACHABLE_ACTIONS, R6_NEEDS_QUERY);
 
         registerManualCancel(table, PAY_FAILED_STATE);
 
@@ -288,9 +287,12 @@ public final class OrderTransitionTable {
                 R6_PAID);
         move(table, from, EXPIRE, TIMEOUT_AND_PAID_AND_MISMATCH, AMOUNT_MISMATCH, ACCEPT,
                 MISMATCH_ACTIONS, R6_MISMATCH);
-        move(table, from, EXPIRE, TIMEOUT_AND_UNREACHABLE, EXPIRED, NEEDS_QUERY,
-                UNREACHABLE_ACTIONS, R6_UNREACHABLE);
-        move(table, from, EXPIRE, TIMEOUT_ELAPSED, EXPIRED, ACCEPT, RELEASED_ACTIONS, R6_EXPIRED);
+        // Only a confirmed unpaid observation yields a plain expiry. An unreachable or unknown
+        // result may actually be paid, so it must schedule reconciliation instead.
+        move(table, from, EXPIRE, TIMEOUT_AND_CONFIRMED_UNPAID, EXPIRED, ACCEPT, RELEASED_ACTIONS,
+                R6_EXPIRED);
+        move(table, from, EXPIRE, TIMEOUT_ELAPSED, EXPIRED, NEEDS_QUERY, UNREACHABLE_ACTIONS,
+                R6_NEEDS_QUERY);
     }
 
     private static void move(

@@ -187,6 +187,15 @@ class PaymentTransitionMatrixTest {
     }
 
     @Test
+    void rule6_expireWithNullObservationSchedulesReconciliation() {
+        var decision = engine.decide(PAYING, EXPIRE, ctx().timeoutElapsed(true).build());
+        assertThat(decision.outcome()).isEqualTo(MOVE);
+        assertThat(decision.target()).isEqualTo(EXPIRED);
+        assertThat(decision.kind()).isEqualTo(NEEDS_QUERY);
+        assertThat(decision.actions()).contains(RELEASE_INVENTORY, ENQUEUE_STATUS_CHECK);
+    }
+
+    @Test
     void rule6c_expireWithConfirmedPaidMatchMovesToPaid() {
         var decision = engine.decide(
                 PAYING, EXPIRE,
