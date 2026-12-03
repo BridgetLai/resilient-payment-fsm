@@ -54,4 +54,15 @@ public final class RedisKeys {
     public static String refundCooldown(long orderId, long itemId, int qty) {
         return "cooldown:refund:" + orderId + ":" + itemId + ":" + qty;
     }
+
+    /**
+     * Replay-guard marker for a webhook nonce.
+     *
+     * @param nonce unique per webhook request
+     * @return {@code replay:nonce:{nonce}}
+     */
+    public static String webhookNonce(String nonce) {
+        Objects.requireNonNull(nonce, "nonce must not be null");
+        return "replay:nonce:" + nonce;
+    }
 }
