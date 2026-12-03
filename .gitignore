@@ -29,6 +29,9 @@ Thumbs.db
 *.log
 logs/
 
+# Superpowers SDD workspace
+.superpowers/
+
 # Runtime / secrets
 .env
 .env.*
