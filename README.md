@@ -38,6 +38,24 @@ Repository scaffolded. Implementation in progress.
 ./mvnw verify
 ```
 
+## Run locally
+
+Start MySQL 8 and Redis 7 in the background:
+
+```bash
+docker compose up -d
+```
+
+Then run the application against those dependencies:
+
+```bash
+./mvnw spring-boot:run
+```
+
+The service starts on `http://localhost:8080`. It currently exposes no business endpoints; startup only verifies that the Spring context can reach MySQL and Redis.
+
+Stop the dependencies with `docker compose down` (add `-v` to delete the data volumes).
+
 ## License
 
 To be decided.
