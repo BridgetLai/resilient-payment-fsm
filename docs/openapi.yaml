@@ -1,0 +1,976 @@
+openapi: 3.0.3
+info:
+  title: Resilient Payment FSM API
+  version: 1.0.0
+  description: |
+    REST contract for the offline POS payment and order state machine. The narrative
+    contract, attack controls, and end-to-end scenarios are in docs/api.md.
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Local demo
+
+tags:
+  - name: POS
+  - name: Webhooks
+  - name: Internal
+
+paths:
+  /pos/orders:
+    post:
+      tags: [POS]
+      summary: Create an order and obtain a payment code
+      operationId: createOrder
+      security:
+        - posAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+            maxLength: 64
+          description: Defaults to orderNo.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateOrderRequest'
+      responses:
+        '201':
+          description: Order created and payment code issued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateOrderResponse'
+        '200':
+          description: Duplicate request; current order returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateOrderResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Active payment exists or duplicate order content differs
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Insufficient store stock
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/GatewayUnavailable'
+
+  /orders/{orderNo}:
+    get:
+      tags: [POS]
+      summary: Read an order
+      operationId: getOrder
+      security:
+        - posAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrderNo'
+      responses:
+        '200':
+          description: Order snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /pos/orders/{orderNo}/cancel:
+    post:
+      tags: [POS]
+      summary: Cashier manual close
+      operationId: cancelOrder
+      security:
+        - posAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrderNo'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CancelRequest'
+      responses:
+        '200':
+          description: Order snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '503':
+          $ref: '#/components/responses/GatewayUnavailable'
+
+  /pos/orders/{orderNo}/force-close:
+    post:
+      tags: [POS]
+      summary: Manager force close during a gateway outage
+      operationId: forceCloseOrder
+      security:
+        - posAuth: []
+        - managerOverride: []
+      parameters:
+        - $ref: '#/components/parameters/OrderNo'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ForceCloseRequest'
+      responses:
+        '200':
+          description: Order snapshot in FORCE_CLOSED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /pos/orders/{orderNo}/items/{itemId}/refunds:
+    post:
+      tags: [POS]
+      summary: Initiate an item refund
+      operationId: createItemRefund
+      security:
+        - posAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrderNo'
+        - name: itemId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+            maxLength: 64
+        - name: X-Manager-Override
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required only when force=true.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefundRequest'
+      responses:
+        '202':
+          description: Refund initiated; settlement arrives by webhook
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefundResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Refund cooldown
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Over-refund or invalid transition
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /pos/orders/{orderNo}/resolve-mismatch:
+    post:
+      tags: [POS]
+      summary: Resolve AMOUNT_MISMATCH with risk approval
+      operationId: resolveMismatch
+      security:
+        - opsAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrderNo'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResolveMismatchRequest'
+      responses:
+        '200':
+          description: Order snapshot in ABNORMAL_REFUNDING
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+
+  /pos/orders/{orderNo}/manual-refund-resolution:
+    post:
+      tags: [POS]
+      summary: Resolve REFUND_MANUAL_REQUIRED
+      operationId: manualRefundResolution
+      security:
+        - opsAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrderNo'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ManualRefundResolutionRequest'
+      responses:
+        '200':
+          description: Order snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+
+  /webhooks/pay:
+    post:
+      tags: [Webhooks]
+      summary: Payment result callback
+      operationId: payWebhook
+      security:
+        - webhookSignature: []
+      parameters:
+        - $ref: '#/components/parameters/WebhookTimestamp'
+        - $ref: '#/components/parameters/WebhookNonce'
+        - $ref: '#/components/parameters/WebhookAlgorithm'
+        - $ref: '#/components/parameters/WebhookKeyId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PayWebhookRequest'
+      responses:
+        '200':
+          description: Callback accepted, absorbed, or stored for replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookAck'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /webhooks/refund:
+    post:
+      tags: [Webhooks]
+      summary: Refund result callback
+      operationId: refundWebhook
+      security:
+        - webhookSignature: []
+      parameters:
+        - $ref: '#/components/parameters/WebhookTimestamp'
+        - $ref: '#/components/parameters/WebhookNonce'
+        - $ref: '#/components/parameters/WebhookAlgorithm'
+        - $ref: '#/components/parameters/WebhookKeyId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefundWebhookRequest'
+      responses:
+        '200':
+          description: Callback accepted, absorbed, or stored for replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookAck'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /internal/orders/{orderNo}/status-check:
+    post:
+      tags: [Internal]
+      summary: Query the gateway and run reconciliation
+      operationId: statusCheck
+      security:
+        - internalToken: []
+      parameters:
+        - $ref: '#/components/parameters/OrderNo'
+      responses:
+        '200':
+          description: Reconciliation result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusCheckResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/GatewayUnavailable'
+
+  /internal/webhooks/{callbackId}/replay:
+    post:
+      tags: [Internal]
+      summary: Replay a stored callback
+      operationId: replayWebhook
+      security:
+        - internalToken: []
+      parameters:
+        - name: callbackId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Replay result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookAck'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /internal/inventory/shortfalls:
+    get:
+      tags: [Internal]
+      summary: List online-allocation shortfalls
+      operationId: listShortfalls
+      security:
+        - internalToken: []
+      parameters:
+        - name: storeId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [OPEN, RESOLVED]
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: size
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        '200':
+          description: Shortfall page
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShortfallPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+components:
+  securitySchemes:
+    posAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    managerOverride:
+      type: apiKey
+      in: header
+      name: X-Manager-Override
+    opsAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    internalToken:
+      type: apiKey
+      in: header
+      name: X-Internal-Token
+    webhookSignature:
+      type: apiKey
+      in: header
+      name: X-Signature
+      description: |
+        HMAC-SHA256 or RSA2 over timestamp + newline + nonce + newline + raw body.
+        Requires X-Timestamp, X-Nonce, X-Signature-Algorithm, and X-Key-Id.
+
+  parameters:
+    OrderNo:
+      name: orderNo
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9_-]{1,64}$'
+    WebhookTimestamp:
+      name: X-Timestamp
+      in: header
+      required: true
+      schema:
+        type: string
+        description: Epoch seconds; must be within ±300 seconds.
+    WebhookNonce:
+      name: X-Nonce
+      in: header
+      required: true
+      schema:
+        type: string
+        maxLength: 64
+    WebhookAlgorithm:
+      name: X-Signature-Algorithm
+      in: header
+      required: true
+      schema:
+        type: string
+        enum: [HMAC_SHA256, RSA2]
+    WebhookKeyId:
+      name: X-Key-Id
+      in: header
+      required: true
+      schema:
+        type: string
+        maxLength: 64
+
+  responses:
+    BadRequest:
+      description: Invalid request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unauthorized:
+      description: Missing or invalid credential
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Forbidden:
+      description: Credential lacks scope or store binding
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: Resource not found or not visible to this credential
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unprocessable:
+      description: Business rule or state transition rejected
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    RateLimited:
+      description: Rate limit exceeded
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+          description: Seconds to wait before retrying.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    GatewayUnavailable:
+      description: Payment gateway unreachable; retry later
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+  schemas:
+    Money:
+      type: object
+      additionalProperties: false
+      required: [currency, amountMinor]
+      properties:
+        currency:
+          type: string
+          enum: [CNY]
+        amountMinor:
+          type: integer
+          format: int64
+          minimum: 0
+
+    OrderItemRequest:
+      type: object
+      additionalProperties: false
+      required: [sku, qty]
+      properties:
+        sku:
+          type: string
+          maxLength: 64
+        qty:
+          type: integer
+          minimum: 1
+          maximum: 999
+
+    CreateOrderRequest:
+      type: object
+      additionalProperties: false
+      required: [orderNo, storeId, terminalId, basketId, currency, items]
+      properties:
+        orderNo:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{1,64}$'
+        storeId:
+          type: string
+          maxLength: 32
+        terminalId:
+          type: string
+          maxLength: 32
+        basketId:
+          type: string
+          maxLength: 64
+        currency:
+          type: string
+          enum: [CNY]
+        items:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/OrderItemRequest'
+
+    PaymentInfo:
+      type: object
+      additionalProperties: false
+      required: [channelTxId, qrCode, expiresAt]
+      properties:
+        channelTxId:
+          type: string
+        qrCode:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+
+    CreateOrderResponse:
+      type: object
+      additionalProperties: false
+      required: [orderNo, status, amount, version, duplicate]
+      properties:
+        orderNo:
+          type: string
+        status:
+          $ref: '#/components/schemas/OrderStatus'
+        amount:
+          $ref: '#/components/schemas/Money'
+        payment:
+          $ref: '#/components/schemas/PaymentInfo'
+        version:
+          type: integer
+          format: int64
+        duplicate:
+          type: boolean
+
+    OrderStatus:
+      type: string
+      enum:
+        - PAYING
+        - PAID
+        - AMOUNT_MISMATCH
+        - PAY_FAILED
+        - CLOSED
+        - EXPIRED
+        - FORCE_CLOSED
+        - ABNORMAL_REFUNDING
+        - REFUNDING
+        - PARTIAL_REFUNDED
+        - FULL_REFUNDED
+        - REFUND_MANUAL_REQUIRED
+
+    RefundStatus:
+      type: string
+      enum: [IN_FLIGHT, REFUND_SUCCESS, REFUND_REJECTED, WRITTEN_OFF]
+
+    OrderItemView:
+      type: object
+      additionalProperties: false
+      required: [itemId, sku, qty, refundableQty, refundableAmount]
+      properties:
+        itemId:
+          type: string
+        sku:
+          type: string
+        qty:
+          type: integer
+        refundableQty:
+          type: integer
+        refundableAmount:
+          $ref: '#/components/schemas/Money'
+
+    RefundView:
+      type: object
+      additionalProperties: false
+      required: [refundId, status, amount]
+      properties:
+        refundId:
+          type: string
+        status:
+          $ref: '#/components/schemas/RefundStatus'
+        amount:
+          $ref: '#/components/schemas/Money'
+
+    OrderResponse:
+      type: object
+      additionalProperties: false
+      required: [orderNo, storeId, terminalId, status, amount, version, items]
+      properties:
+        orderNo:
+          type: string
+        storeId:
+          type: string
+        terminalId:
+          type: string
+        status:
+          $ref: '#/components/schemas/OrderStatus'
+        amount:
+          $ref: '#/components/schemas/Money'
+        paidAmount:
+          allOf:
+            - $ref: '#/components/schemas/Money'
+          nullable: true
+        channelTxId:
+          type: string
+          nullable: true
+        needReconcile:
+          type: boolean
+        gatewayClosed:
+          type: boolean
+        version:
+          type: integer
+          format: int64
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderItemView'
+        refunds:
+          type: array
+          items:
+            $ref: '#/components/schemas/RefundView'
+        updatedAt:
+          type: string
+          format: date-time
+
+    CancelRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          maxLength: 200
+
+    ForceCloseRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          maxLength: 200
+
+    RefundRequest:
+      type: object
+      additionalProperties: false
+      required: [qty, reason]
+      properties:
+        qty:
+          type: integer
+          minimum: 1
+        reason:
+          type: string
+          maxLength: 200
+        force:
+          type: boolean
+          default: false
+
+    RefundResponse:
+      type: object
+      additionalProperties: false
+      required: [refundId, status, amount, orderStatus, duplicate]
+      properties:
+        refundId:
+          type: string
+        status:
+          type: string
+          enum: [REFUNDING]
+        amount:
+          $ref: '#/components/schemas/Money'
+        orderStatus:
+          $ref: '#/components/schemas/OrderStatus'
+        duplicate:
+          type: boolean
+
+    ResolveMismatchRequest:
+      type: object
+      additionalProperties: false
+      required: [approvalRef, reason]
+      properties:
+        approvalRef:
+          type: string
+          maxLength: 64
+        reason:
+          type: string
+          maxLength: 200
+
+    ManualRefundResolutionRequest:
+      type: object
+      additionalProperties: false
+      required: [outcome, note]
+      properties:
+        outcome:
+          type: string
+          enum: [REFUND_COMPLETED, WRITTEN_OFF]
+        note:
+          type: string
+          maxLength: 500
+        writeOffAmount:
+          allOf:
+            - $ref: '#/components/schemas/Money'
+          nullable: true
+
+    PayWebhookRequest:
+      type: object
+      additionalProperties: false
+      required: [eventId, eventType, merchantId, orderNo, channelTxId]
+      properties:
+        eventId:
+          type: string
+          maxLength: 64
+        eventType:
+          type: string
+          enum: [PAY_SUCCESS, PAY_FAILED]
+        merchantId:
+          type: string
+        orderNo:
+          type: string
+        channelTxId:
+          type: string
+        paidAmount:
+          allOf:
+            - $ref: '#/components/schemas/Money'
+          nullable: true
+        paidAt:
+          type: string
+          format: date-time
+          nullable: true
+        failureCode:
+          type: string
+          nullable: true
+
+    RefundWebhookRequest:
+      type: object
+      additionalProperties: false
+      required: [eventId, eventType, merchantId, orderNo, refundId]
+      properties:
+        eventId:
+          type: string
+          maxLength: 64
+        eventType:
+          type: string
+          enum: [REFUND_CALLBACK_SUCCESS, REFUND_CALLBACK_FAILED]
+        merchantId:
+          type: string
+        orderNo:
+          type: string
+        refundId:
+          type: string
+        settledAmount:
+          allOf:
+            - $ref: '#/components/schemas/Money'
+          nullable: true
+        failureCode:
+          type: string
+          nullable: true
+        settledAt:
+          type: string
+          format: date-time
+          nullable: true
+
+    WebhookAck:
+      type: object
+      additionalProperties: false
+      required: [received, duplicate]
+      properties:
+        received:
+          type: boolean
+        duplicate:
+          type: boolean
+        stateChanged:
+          type: boolean
+        orderStatus:
+          $ref: '#/components/schemas/OrderStatus'
+
+    StatusCheckResponse:
+      type: object
+      additionalProperties: false
+      required: [orderNo, observation, resultingStatus]
+      properties:
+        orderNo:
+          type: string
+        observation:
+          type: string
+          enum: [PAID, UNPAID, CLOSED, UNREACHABLE]
+        resultingStatus:
+          $ref: '#/components/schemas/OrderStatus'
+        needReconcile:
+          type: boolean
+
+    Shortfall:
+      type: object
+      additionalProperties: false
+      required: [id, orderNo, storeId, sku, qty, status, createdAt]
+      properties:
+        id:
+          type: integer
+          format: int64
+        orderNo:
+          type: string
+        storeId:
+          type: string
+        sku:
+          type: string
+        qty:
+          type: integer
+        status:
+          type: string
+          enum: [OPEN, RESOLVED]
+        createdAt:
+          type: string
+          format: date-time
+
+    ShortfallPage:
+      type: object
+      additionalProperties: false
+      required: [items, page, size, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Shortfall'
+        page:
+          type: integer
+        size:
+          type: integer
+        total:
+          type: integer
+          format: int64
+
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required: [code, message, traceId]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        traceId:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
