@@ -91,7 +91,7 @@ class PaymentTransitionMatrixTest {
     }
 
     @Test
-    void rule4a_failureStaysFailedAndReleasesNothing() {
+    void rule4a_failureStaysFailedAndReleasesInventory() {
         var decision = engine.decide(PAYING, PAY_FAILED_EVENT, ctx().build());
         assertThat(decision.outcome()).isEqualTo(MOVE);
         assertThat(decision.target()).isEqualTo(PAY_FAILED_STATE);

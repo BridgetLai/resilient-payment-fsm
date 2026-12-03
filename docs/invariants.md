@@ -1,0 +1,143 @@
+# Business Invariants
+
+Normative, numbered invariants for this repository. They are the test-facing contract: each one
+names where it is enforced and which test proves it, or is marked `GAP`.
+
+Where an invariant conflicts with [spec.md](spec.md), this file wins. The rationale for each
+deviation is recorded in
+[design.md](superpowers/specs/2026-12-02-resilient-payment-fsm-design.md) §8.
+
+Test names carry the rule or invariant id so coverage stays auditable.
+
+---
+
+## INV-1 — Omnichannel inventory with physical priority
+
+**Rule.** Online and offline sales share one inventory pool. The POS must not oversell stock
+promised to online orders, but it must not stop trading when the central inventory service is
+unavailable. An in-store sale wins over an online hold: record the shortfall quantity and emit
+`ONLINE_ALLOCATION_SHORTFALL`. Re-sourcing, substitution, and refunding the online order are
+outside this repository.
+
+**Spec relation.** Inherits spec §3 and the inventory actions in rules 1–16; constrains them with
+the offline-first policy.
+
+**Enforced by.** `service/InventoryService`, `service/InventoryReconciler`,
+`persistence/StoreInventoryRepository`.
+
+**Tests.** `InventoryServiceTest` covers reservation, physical priority, and shortfall emission.
+`InventoryReconciler` has no test — **GAP**.
+
+## INV-2 — One local order, one gateway transaction
+
+**Rule.** A local merchant order number maps one-to-one to a gateway transaction id. The same
+order must never be submitted for payment twice. A submission while the order is `PAYING` is
+rejected. Re-scanning the same QR reuses the same gateway transaction. The gateway returns the
+channel transaction id synchronously at submission; retries create new orders, not new attempts on
+the same order.
+
+**Spec relation.** Clarifies spec §3 Layer 1 and rule 1; matches design §8.
+
+**Enforced by.** `service/OrderService`, `service/PaymentService` (not yet implemented).
+
+**Tests.** **GAP** — Task 13+ not implemented.
+
+## INV-3 — Callback matching is pair-exact
+
+**Rule.** The merchant order number and channel transaction id are one-to-one, and a callback must
+match both. A mismatched pair is an invariant violation, not a business scenario: persist the
+callback for replay, raise a P1 alert, and do not process or refund it against the order.
+Cross-order duplicate charges are detected by `basketId` reconciliation. Under this gateway
+profile, a same-order `PAY_SUCCESS` carrying a different TxID does not occur.
+
+**Spec relation.** Deviates from rule 3b: the duplicate-payment sub-case is replaced by pair
+validation plus basket reconciliation.
+
+**Enforced by.** `security/WebhookVerificationService`, `service/PaymentPipeline` (not yet
+implemented), T+1 reconciler.
+
+**Tests.** **GAP** — webhook pipeline not yet implemented.
+
+## INV-4 — No same-order retry
+
+**Rule.** Re-collection after a failed attempt closes the old order first and creates a new normal
+order with the same `basketId`. The old order remains terminal and is never reused. The spec's
+`PAY_FAILED` + `RETRY_PAYMENT` → `PAYING` row is retained only for specification parity and unit
+tests; this gateway profile never emits `RETRY_PAYMENT`.
+
+**Spec relation.** Deviates from rule 4b.
+
+**Enforced by.** `fsm/OrderTransitionTable` (row retained), `service/OrderService` (new order on
+re-collection, not yet implemented).
+
+**Tests.** `rule4b_*` prove the row's decision logic only; no integration test asserts that
+re-collection creates a new order — **GAP**.
+
+## INV-5 — Definitive failure stays `PAY_FAILED`
+
+**Rule.** A definitive payment failure stays `PAY_FAILED` and is never converted to `EXPIRED`. It
+releases the basket guard and inventory immediately. The system cleanup close runs asynchronously
+and only records `gateway_closed`. `EXPIRED` is reserved for timeout, lost callback, or an unknown
+gateway result.
+
+**Spec relation.** Deviates from rule 4a, which keeps inventory reserved for a same-order retry.
+
+**Enforced by.** `fsm/OrderTransitionTable` (`FAILED_ACTIONS`), `service/InventoryService`.
+
+**Tests.** `rule4a_failureStaysFailedAndReleasesInventory`.
+
+## INV-6 — Terminal for payment is not immutable
+
+**Rule.** `CLOSED`, `EXPIRED`, and `FORCE_CLOSED` never accept a new payment, but a late
+`PAY_SUCCESS` or a reconciliation result can still move them to `ABNORMAL_REFUNDING`. `PAID` is
+settled, not terminal: refunds can follow. `FULL_REFUNDED` is the end of the order lifecycle.
+
+**Spec relation.** Inherits rules 10, 13e, and 16d.
+
+**Enforced by.** `fsm/OrderTransitionTable`.
+
+**Tests.** `rule10_*`, `rule13e_*`, `rule16d_*`.
+
+## INV-7 — Basket identity spans orders; no split payments
+
+**Rule.** `basketId` identifies the physical shopping basket, not an order. After a failed or
+closed order, a new order for the same basket gets a new `orderNo` and reuses the same `basketId`;
+the old order stays terminal, and `basketId` never revives it. One basket expects exactly one
+successful payment: more than one `PAID` order for the same `basketId` is an anomaly, not a
+legitimate installment. A new order is rejected with `ACTIVE_PAYMENT_EXISTS` while the same basket
+has an order in `PAYING` or `AMOUNT_MISMATCH`.
+
+**Spec relation.** Extends rule 3b and design §8. Split payments are out of scope.
+
+**Enforced by.** `service/OrderService` (active-basket guard, not yet implemented), T+1
+duplicate-payment reconciler.
+
+**Tests.** **GAP** — Task 13+ not implemented.
+
+## INV-8 — Close-order actors are explicit
+
+**Rule.** Always name the actor when saying "close the order": cashier manual close, manager force
+close, system cleanup close, or reconciliation close. `CLOSE_ORDER` is the system-initiated
+asynchronous cleanup used on `PAY_FAILED`, `CLOSED`, `EXPIRED`, and `FORCE_CLOSED`. A close
+response of "already paid" feeds `PAY_SUCCESS` through the normal pipeline and triggers an
+automatic refund of the actual paid amount; the processor must query the gateway for the real
+amount before refunding.
+
+**Spec relation.** Operationalises rules 4a, 5, 7, 10, and 16.
+
+**Enforced by.** `service/CloseOrderProcessor` (not yet implemented), outbox task
+`CLOSE_ORDER`.
+
+**Tests.** `rule7_*` prove the force-close decision only; the close API and "already paid"
+handling are **GAP**.
+
+## INV-9 — Scope guardrail
+
+**Rule.** Online-order fulfilment, re-sourcing, substitution, and refunds are out of scope. This
+repository produces only shortfall events and reconciliation data.
+
+**Spec relation.** Inherits spec §1 and design §2 non-goals.
+
+**Enforced by.** Nothing runtime; it is a review boundary.
+
+**Tests.** Not directly testable.

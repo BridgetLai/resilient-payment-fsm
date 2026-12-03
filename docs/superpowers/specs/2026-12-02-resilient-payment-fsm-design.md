@@ -525,6 +525,9 @@ Each slice is independently reviewable and ends with a green test run.
 
 ## 8. Decisions taken by the builder
 
+These decisions are normative and numbered in [invariants.md](../../invariants.md). Where a decision
+below deviates from the upstream rules in `docs/spec.md`, the invariant wins.
+
 - Flyway for schema; Hibernate never creates tables.
 - Single Maven module; package-by-feature under `com.resilientpay.payment`.
 - Pure FSM and immutable domain snapshots; entities and mappers at the persistence edge.

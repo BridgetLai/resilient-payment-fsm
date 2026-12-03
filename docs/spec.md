@@ -1,5 +1,20 @@
 # Project Specification: Resilient Payment & Order State Machine Engine (`resilient-payment-fsm`)
 
+> **Local deviations from upstream.** This file tracks the upstream specification plus the
+> deviations ratified by this repository. Each deviation is tagged inline and listed below.
+> When syncing a new upstream revision, diff it against this file, re-apply these deltas, and
+> re-run the checks in [test-traceability.md](test-traceability.md).
+>
+> | Rule | Upstream behaviour | Local behaviour | Invariant |
+> | --- | --- | --- | --- |
+> | 4a | Keeps inventory reserved for a same-order retry. | Releases the basket guard and inventory immediately; retry creates a new order with the same `basketId`; the system cleanup close runs asynchronously. | [INV-5](invariants.md) |
+> | 4b | `RETRY_PAYMENT` moves `PAY_FAILED` back to `PAYING`. | The row is retained for specification parity; this gateway profile never emits `RETRY_PAYMENT`. | [INV-4](invariants.md) |
+>
+> Upstream baseline: `d5e3cca` (2026-12-01). Other deviations are recorded in design §8 and
+> [invariants.md](invariants.md).
+
+---
+
 ## 1. Project Context & Background
 This repository is an open-source, production-grade Java reference implementation of a mission-critical **Offline Retail POS & Aggregated Payment Gateway System** (inspired by a real-world architecture serving 5,000+ retail stores transitioning from pure offline cash/POS to online aggregated QR payments under unstable network conditions).
 
@@ -71,8 +86,8 @@ Implement these clean, non-ambiguous state transitions covering every forward, r
    * `PAID`, `AMOUNT_MISMATCH`, `ABNORMAL_REFUNDING`, `REFUNDING`, `PARTIAL_REFUNDED`, `FULL_REFUNDED`, `REFUND_MANUAL_REQUIRED` + `PAY_SUCCESS` -> **Keep Current State** (Action: idempotent no-op, audit log).
    * `PAID` + `PAY_SUCCESS` carrying a **different** channel TxID is a duplicate payment, not a duplicate callback: keep `PAID`, raise a P1 duplicate-charge alert, and refund the second transaction manually. Never silently absorb it.
 4. **Payment Failure and Retry Window**:
-   * `PAYING` + `PAY_FAILED` -> `PAY_FAILED` (Action: record failure reason code; keep inventory reserved because the customer may retry on the same order).
-   * `PAY_FAILED` + `RETRY_PAYMENT` (Guard: inside `pay_failed_retry_window` and attempts < max) -> `PAYING` (Action: start a new gateway attempt with a fresh `requestId`).
+   * `PAYING` + `PAY_FAILED` -> `PAY_FAILED` (Action: record failure reason code; release the basket guard and inventory immediately; enqueue the asynchronous system cleanup close). The customer retries by creating a new order with the same `basketId`; the failed order is terminal and is never reused. **Local deviation: INV-5** — upstream kept inventory reserved for a same-order retry.
+   * `PAY_FAILED` + `RETRY_PAYMENT` (Guard: inside `pay_failed_retry_window` and attempts < max) -> `PAYING` (Action: start a new gateway attempt with a fresh `requestId`). **Local deviation: INV-4** — this row is retained for specification parity only; this gateway profile never emits `RETRY_PAYMENT` (see [invariants.md](invariants.md)).
    * `PAY_FAILED` + `EXPIRE` (Guard: retry window elapsed) -> `EXPIRED` (Action: release inventory; set `need_reconcile = true` and enqueue `STATUS_CHECK` if the gateway is unreachable).
 5. **Graceful Manual Order Cancellation (CP - Consistency First)**:
    * `PAYING` or `PAY_FAILED` + `MANUAL_CANCEL` (Guard: gateway confirms unpaid) -> `CLOSED` (Action: release inventory).
