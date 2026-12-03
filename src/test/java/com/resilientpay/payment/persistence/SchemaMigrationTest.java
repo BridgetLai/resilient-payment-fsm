@@ -27,5 +27,10 @@ class SchemaMigrationTest extends AbstractIntegrationTest {
         assertThat(jdbc.queryForObject(
                 "SELECT COUNT(*) FROM information_schema.statistics WHERE table_name='t_order' AND index_name='uk_active_basket'",
                 Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() "
+                        + "AND table_name IN ('t_audit_log', 't_webhook_callback') "
+                        + "AND column_name = 'version' AND is_nullable = 'NO'",
+                Integer.class)).isEqualTo(2);
     }
 }
