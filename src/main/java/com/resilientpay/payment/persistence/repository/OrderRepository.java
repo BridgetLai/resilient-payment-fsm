@@ -60,6 +60,31 @@ public interface OrderRepository extends JpaRepository<OrderEntity, Long> {
     }
 
     /**
+     * Records the gateway channel transaction id only while the order has none.
+     *
+     * <p>Order submission is idempotent at the gateway, so concurrent duplicate creates may each
+     * obtain the same code. This conditional write makes the first writer win without an
+     * optimistic-lock failure; the loser re-reads the committed value.
+     *
+     * @param id order identifier
+     * @param channelTxId gateway channel transaction id to record
+     * @return number of updated rows, {@code 1} on the first write and {@code 0} afterwards
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(
+            value =
+                    """
+                    UPDATE t_order
+                       SET channel_tx_id = :channelTxId,
+                           version = version + 1
+                     WHERE id = :id
+                       AND channel_tx_id IS NULL
+                    """,
+            nativeQuery = true)
+    int casChannelTxId(
+            @Param("id") long id, @Param("channelTxId") String channelTxId);
+
+    /**
      * String-typed form of {@link #casStatus} used by the native query so that enum values bind as
      * their JPA {@link jakarta.persistence.EnumType#STRING} names.
      *

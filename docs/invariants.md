@@ -38,9 +38,12 @@ the same order.
 
 **Spec relation.** Clarifies spec §3 Layer 1 and rule 1; matches design §8.
 
-**Enforced by.** `service/OrderService`, `service/PaymentService` (not yet implemented).
+**Enforced by.** `service/OrderService` (creation and submission), `service/PaymentService`
+(not yet implemented).
 
-**Tests.** **GAP** — Task 13+ not implemented.
+**Tests.** `OrderServiceTest.inv2_*` cover creation, order-number idempotency, the gateway-outage
+retry, and concurrent retries converging on one channel transaction id. The `PaymentService`
+callback path is still a **GAP**.
 
 ## INV-3 — Callback matching is pair-exact
 
@@ -84,7 +87,8 @@ gateway result.
 
 **Enforced by.** `fsm/OrderTransitionTable` (`FAILED_ACTIONS`), `service/InventoryService`.
 
-**Tests.** `rule4a_failureStaysFailedAndReleasesInventory`.
+**Tests.** `rule4a_failureStaysFailedAndReleasesInventory`; `OrderServiceTest.inv5_*` cover the
+basket unblocking and the refusal to attach a new payment code to a terminal order.
 
 ## INV-6 — Terminal for payment is not immutable
 
@@ -109,10 +113,11 @@ has an order in `PAYING` or `AMOUNT_MISMATCH`.
 
 **Spec relation.** Extends rule 3b and design §8. Split payments are out of scope.
 
-**Enforced by.** `service/OrderService` (active-basket guard, not yet implemented), T+1
-duplicate-payment reconciler.
+**Enforced by.** `service/OrderService` (active-basket guard and the `uk_active_basket` generated
+column), T+1 duplicate-payment reconciler (not yet implemented).
 
-**Tests.** **GAP** — Task 13+ not implemented.
+**Tests.** `OrderServiceTest.inv7_*` cover the `PAYING` and `AMOUNT_MISMATCH` guard and the
+`PAY_FAILED` carve-out. The T+1 reconciler is still a **GAP**.
 
 ## INV-8 — Close-order actors are explicit
 

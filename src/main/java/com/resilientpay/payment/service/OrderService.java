@@ -96,12 +96,27 @@ public class OrderService {
      * @throws GatewayUnavailableException when the payment code could not be obtained
      */
     public OrderSnapshot create(OrderCommand command) {
+        return createWithDetails(command).order();
+    }
+
+    /**
+     * Creates an order and returns the payment code details required by the POS response.
+     *
+     * @param command order request
+     * @return order snapshot, duplicate flag, and payment code details
+     * @throws InvalidOrderException when the request is malformed
+     * @throws ActivePaymentExistsException when the basket already has an active payment
+     * @throws DuplicateOrderException when the order number exists with different content
+     * @throws InsufficientStoreStockException when the local pool cannot cover the sale
+     * @throws GatewayUnavailableException when the payment code could not be obtained
+     */
+    public OrderCreationResult createWithDetails(OrderCommand command) {
         validate(command);
 
         Optional<OrderEntity> existing = orders.findByOrderNo(command.orderNo());
         if (existing.isPresent()) {
             assertSameContent(existing.get(), command);
-            return finishPayment(command.orderNo());
+            return paymentDetails(existing.get(), true);
         }
 
         if (!idempotency.tryAcquire(command.orderNo(), IDEMPOTENCY_TTL)) {
@@ -109,7 +124,7 @@ public class OrderService {
                     .map(
                             found -> {
                                 assertSameContent(found, command);
-                                return finishPayment(command.orderNo());
+                                return paymentDetails(found, true);
                             })
                     .orElseThrow(
                             () -> new OrderCreationInProgressException(command.orderNo()));
@@ -117,7 +132,10 @@ public class OrderService {
 
         try {
             transactions.executeWithoutResult(status -> insertAndReserve(command));
-            return finishPayment(command.orderNo());
+            OrderEntity created =
+                    orders.findByOrderNo(command.orderNo())
+                            .orElseThrow(() -> new OrderNotFoundException(command.orderNo()));
+            return paymentDetails(created, false);
         } catch (DataIntegrityViolationException conflict) {
             idempotency.release(command.orderNo());
             throw translateConstraint(conflict, command);
@@ -173,19 +191,25 @@ public class OrderService {
         }
     }
 
-    private OrderSnapshot finishPayment(String orderNo) {
-        OrderEntity order =
-                orders.findByOrderNo(orderNo)
-                        .orElseThrow(() -> new OrderNotFoundException(orderNo));
-        if (order.getChannelTxId() != null) {
-            return loadSnapshot(orderNo);
+    private OrderCreationResult paymentDetails(OrderEntity order, boolean duplicate) {
+        String orderNo = order.getOrderNo();
+        // A retry only exists to finish the payment-code step of a live, unpaid order. Attaching
+        // a fresh code to a failed, expired, or closed order would reopen a terminal lifecycle.
+        if (order.getStatus() != OrderState.PAYING) {
+            return new OrderCreationResult(loadSnapshot(orderNo), duplicate, null, null);
         }
 
+        boolean hasCode = order.getChannelTxId() != null;
         GatewayInitiationResult result =
                 gateway.initiatePayment(
                         new InitiatePaymentCommand(
                                 orderNo, order.getOrderAmountMinor(), order.getCurrency()));
         if (result.outcome() != GatewayInitiationResult.InitiationOutcome.ACCEPTED) {
+            if (hasCode) {
+                // The order already has a payment code. A duplicate response is still useful even
+                // when the gateway cannot re-issue the QR text right now.
+                return new OrderCreationResult(loadSnapshot(orderNo), duplicate, null, null);
+            }
             throw new GatewayUnavailableException(
                     "Payment initiation for order "
                             + orderNo
@@ -193,17 +217,15 @@ public class OrderService {
                             + result.failureCode());
         }
 
-        transactions.executeWithoutResult(
-                status -> {
-                    OrderEntity fresh =
-                            orders.findByOrderNo(orderNo)
-                                    .orElseThrow(() -> new OrderNotFoundException(orderNo));
-                    if (fresh.getChannelTxId() == null) {
-                        fresh.setChannelTxId(result.channelTxId());
-                        orders.saveAndFlush(fresh);
-                    }
-                });
-        return loadSnapshot(orderNo);
+        // Submission is idempotent per order number, so two concurrent retries can both obtain
+        // the same code. The conditional write lets the first writer win without an optimistic
+        // locking failure; the loser reads the committed value on reload.
+        if (!hasCode) {
+            transactions.executeWithoutResult(
+                    status -> orders.casChannelTxId(order.getId(), result.channelTxId()));
+        }
+        return new OrderCreationResult(
+                loadSnapshot(orderNo), duplicate, result.qrCode(), result.expiresAt());
     }
 
     private OrderSnapshot loadSnapshot(String orderNo) {
@@ -287,6 +309,11 @@ public class OrderService {
         if (command.items().size() > MAX_ITEMS) {
             throw new InvalidOrderException(
                     "An order may contain at most " + MAX_ITEMS + " items");
+        }
+        for (ItemCommand item : command.items()) {
+            if (item.sku().length() > 64) {
+                throw new InvalidOrderException("sku must be 1-64 characters");
+            }
         }
     }
 
