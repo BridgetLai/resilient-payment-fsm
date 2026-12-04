@@ -21,8 +21,8 @@ class SchemaMigrationTest extends AbstractIntegrationTest {
         var tables = jdbc.queryForList(
                 "SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE()",
                 String.class);
-        assertThat(tables).contains("t_order", "t_order_item", "t_refund_order", "t_outbox_event",
-                "t_audit_log", "t_webhook_callback", "t_store_inventory",
+        assertThat(tables).contains("t_order", "t_order_item", "t_refund_order", "t_gateway_outbox",
+                "t_audit_outbox", "t_audit_log", "t_webhook_callback", "t_store_inventory",
                 "t_inventory_reservation", "t_inventory_command");
         assertThat(jdbc.queryForObject(
                 "SELECT COUNT(*) FROM information_schema.statistics WHERE table_name='t_order' AND index_name='uk_active_basket'",
@@ -32,5 +32,20 @@ class SchemaMigrationTest extends AbstractIntegrationTest {
                         + "AND table_name IN ('t_audit_log', 't_webhook_callback') "
                         + "AND column_name = 'version' AND is_nullable = 'NO'",
                 Integer.class)).isEqualTo(2);
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() "
+                        + "AND table_name = 't_audit_log' "
+                        + "AND column_name IN ('event_id', 'occurred_at')",
+                Integer.class)).isEqualTo(2);
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema = DATABASE() "
+                        + "AND table_name = 't_audit_log' "
+                        + "AND index_name = 'uk_audit_event_id' AND non_unique = 0",
+                Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema = DATABASE() "
+                        + "AND table_name = 't_audit_outbox' "
+                        + "AND index_name = 'uk_audit_outbox_event_id' AND non_unique = 0",
+                Integer.class)).isEqualTo(1);
     }
 }

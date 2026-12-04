@@ -247,7 +247,7 @@ class CasRepositoryTest extends AbstractIntegrationTest {
 
     private Object outboxColumn(String name, long id) {
         return jdbc.queryForObject(
-                "SELECT " + name + " FROM t_outbox_event WHERE id = ?", Object.class, id);
+                "SELECT " + name + " FROM t_gateway_outbox WHERE id = ?", Object.class, id);
     }
 
     private long outboxNumeric(String name, long id) {

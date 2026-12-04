@@ -69,7 +69,8 @@ CREATE TABLE t_refund_order (
     CONSTRAINT fk_refund_order_item FOREIGN KEY (item_id) REFERENCES t_order_item (id)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci;
 
-CREATE TABLE t_outbox_event (
+-- Gateway task outbox: REFUND, STATUS_CHECK, CLOSE_ORDER.
+CREATE TABLE t_gateway_outbox (
     id BIGINT NOT NULL AUTO_INCREMENT,
     aggregate_type VARCHAR(64) NOT NULL,
     aggregate_id VARCHAR(64) NOT NULL,
@@ -83,12 +84,36 @@ CREATE TABLE t_outbox_event (
     created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
     PRIMARY KEY (id),
-    KEY idx_outbox_status_retry (status, next_retry_at),
-    KEY idx_outbox_aggregate (aggregate_type, aggregate_id)
+    KEY idx_gateway_outbox_status_retry (status, next_retry_at),
+    KEY idx_gateway_outbox_aggregate (aggregate_type, aggregate_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci;
+
+-- Audit intent outbox: written in the business transaction, materialised by the audit relay.
+CREATE TABLE t_audit_outbox (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    event_id CHAR(36) NOT NULL,
+    aggregate_type VARCHAR(64) NOT NULL,
+    aggregate_id VARCHAR(64) NOT NULL,
+    event_type VARCHAR(64) NOT NULL,
+    occurred_at DATETIME(6) NOT NULL,
+    actor VARCHAR(128) NULL,
+    payload JSON NOT NULL,
+    status VARCHAR(16) NOT NULL,
+    retry_count INT NOT NULL DEFAULT 0,
+    next_retry_at DATETIME(6) NOT NULL,
+    last_error VARCHAR(1024) NULL,
+    version BIGINT NOT NULL,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_audit_outbox_event_id (event_id),
+    KEY idx_audit_outbox_status_retry (status, next_retry_at),
+    KEY idx_audit_outbox_aggregate_time (aggregate_type, aggregate_id, occurred_at)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci;
 
 CREATE TABLE t_audit_log (
     id BIGINT NOT NULL AUTO_INCREMENT,
+    event_id CHAR(36) NULL,
     aggregate_type VARCHAR(64) NOT NULL,
     aggregate_id VARCHAR(64) NOT NULL,
     `event` VARCHAR(64) NOT NULL,
@@ -96,11 +121,13 @@ CREATE TABLE t_audit_log (
     to_state VARCHAR(32) NULL,
     outcome VARCHAR(32) NOT NULL,
     actor VARCHAR(128) NULL,
+    occurred_at DATETIME(6) NULL,
     detail JSON NULL,
     version BIGINT NOT NULL,
     created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     PRIMARY KEY (id),
-    KEY idx_audit_aggregate (aggregate_type, aggregate_id),
+    UNIQUE KEY uk_audit_event_id (event_id),
+    KEY idx_audit_aggregate_time (aggregate_type, aggregate_id, occurred_at),
     KEY idx_audit_created (created_at)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci;
 

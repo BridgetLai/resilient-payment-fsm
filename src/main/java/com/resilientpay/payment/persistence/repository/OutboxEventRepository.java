@@ -31,7 +31,7 @@ public interface OutboxEventRepository extends JpaRepository<OutboxEventEntity, 
     @Query(
             value =
                     """
-                    UPDATE t_outbox_event
+                    UPDATE t_gateway_outbox
                        SET status = 'SENT',
                            version = version + 1
                      WHERE id = :id

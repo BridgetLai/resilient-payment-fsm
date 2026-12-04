@@ -12,13 +12,13 @@ import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
 /**
- * Persistence representation of a transactional outbox task.
+ * Persistence representation of a transactional gateway outbox task.
  *
  * <p>The payload is stored as MySQL JSON text. Status and task type are kept as strings because
  * they are wire-level constants shared with the outbox processors.
  */
 @Entity
-@Table(name = "t_outbox_event")
+@Table(name = "t_gateway_outbox")
 public class OutboxEventEntity {
 
     @Id
