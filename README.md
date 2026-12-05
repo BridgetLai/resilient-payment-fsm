@@ -26,10 +26,17 @@ The project models the hard parts of payment consistency rather than CRUD:
 
 - [docs/spec.md](docs/spec.md) — full specification: architecture, the five-layer defense pipeline, and the sixteen required state transitions.
 - [docs/state-machine.md](docs/state-machine.md) — state diagram, state inventory, transition matrix, and rejected events.
+- [docs/api.md](docs/api.md) — HTTP contract for POS, webhook, internal, and demo endpoints.
+- [docs/openapi.yaml](docs/openapi.yaml) — machine-readable API contract.
+- [docs/invariants.md](docs/invariants.md) — numbered business invariants (`INV-1` … `INV-9`).
+- [docs/test-traceability.md](docs/test-traceability.md) — transition and invariant coverage ledger.
 
 ## Status
 
-Repository scaffolded. Implementation in progress.
+The FSM, persistence, Redis defense layers, gateway adapter, payment and refund pipelines,
+transactional outboxes, reconciliation schedulers, audit relay, and the POS/webhook/internal HTTP
+APIs are implemented. The demo profile exposes deterministic simulation endpoints for end-to-end
+runs.
 
 ## Build and test
 
@@ -52,7 +59,43 @@ Then run the application against those dependencies:
 ./mvnw spring-boot:run
 ```
 
-The service starts on `http://localhost:8080`. It currently exposes no business endpoints; startup only verifies that the Spring context can reach MySQL and Redis.
+The service starts on `http://localhost:8080`. POS callers use
+`Authorization: Bearer pos-{storeId}-{terminalId}`, operations callers use
+`Bearer ops-{merchantId}`, and internal endpoints use `X-Internal-Token`.
+
+### Demo profile
+
+The demo profile supplies deterministic gateway and webhook secrets and enables the simulation
+endpoints under `/api/v1/internal/demo`:
+
+```bash
+./mvnw spring-boot:run -Dspring-boot.run.profiles=demo
+```
+
+Demo tokens:
+
+| Credential | Value |
+| --- | --- |
+| POS | `pos-S001-T01` |
+| Manager override | `demo-manager-token` |
+| Internal | `demo-internal-token` |
+| Webhook secret | `dev-secret` |
+
+Demo helpers seed the store pool, expire an order immediately, script gateway outcomes, and set
+the gateway availability mode.
+
+### End-to-end script
+
+With the demo profile running:
+
+```bash
+./scripts/e2e.sh
+```
+
+The script exercises the happy path, a partial item refund, a lost callback that becomes a late
+payment, manager force close, and the main illegal-call responses. It signs webhooks with
+`scripts/sign.sh` using `DEMO_WEBHOOK_SECRET` (default `dev-secret`). Override `BASE_URL`,
+`INTERNAL_TOKEN`, or `MANAGER_TOKEN` when running against another host.
 
 Stop the dependencies with `docker compose down` (add `-v` to delete the data volumes).
 

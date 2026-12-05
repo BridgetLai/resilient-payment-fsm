@@ -13,7 +13,7 @@ Status legend:
 - `GAP` — no test, or the code path does not exist yet.
 
 Coverage in this file is **decision-level** unless the row says otherwise. Pipeline, HTTP, and
-scheduler integration are tracked in §5. Current suite: 144 tests.
+scheduler integration are tracked in §5. Current suite: 257 tests.
 
 ---
 
@@ -118,18 +118,29 @@ scheduler integration are tracked in §5. Current suite: 144 tests.
 | Inventory service | `InventoryServiceTest` (7) | reserve, physical-priority shortfall, cross-POS shortfall, safety stock, idempotent release, consume | Reconciler GAP |
 | Wiring and infrastructure | `ApplicationWiringTest` (1), `InfrastructureSmokeTest` (2) | UTC clock, Flyway, MySQL, Redis | — |
 
-## 5. Integration gaps (blocked on Tasks 13–24)
+## 5. Execution-layer coverage
 
-These scenarios have no executable test because the code does not exist yet:
+The integration layers now have executable tests:
 
-1. `PaymentPipeline` — lock, idempotency, cooldown, CAS, audit, outbox in one transaction (Task 14).
-2. `OrderService` — one-order/one-transaction guard, `ACTIVE_PAYMENT_EXISTS`, new order on re-collection, `basketId` spanning orders (Tasks 15, 22).
-3. `RefundService` — initiation under `lock:order_item:{itemId}`, CAS deduction, outbox enqueue (Tasks 18, 22).
-4. `CloseOrderProcessor` — four close actors, close response "already paid" → `PAY_SUCCESS` → refund the actual paid amount (Task 17).
-5. Outbox processor — backoff, `DEAD_LETTER`, retry counters (Task 19).
-6. Reconciliation schedulers — T+1 duplicate-payment detection by `basketId`, inventory reconciler (Tasks 19, 20).
-7. Webhook controller — pair matching, unknown/mismatched callback persistence and replay (Task 23).
-8. End-to-end HTTP — signatures, fake gateway, duplicate-callback 2xx behaviour (Task 24).
+1. `PaymentPipeline` — `PaymentPipelineTest` (lock, gateway I/O outside the lock, conflict reread).
+2. `OrderService` — `OrderServiceTest` (`inv2_*`, `inv5_*`, `inv7_*`: creation, idempotency,
+   active-basket guard, gateway-outage retry, concurrent convergence).
+3. `RefundService` — `RefundServiceTest` (initiation, CAS deduction, cooldown, settlement,
+   rejection, exhaustion, manual resolution, concurrent refunds).
+4. `CloseOrderProcessor` — `OutboxProcessorTest` (confirmed close, `ALREADY_PAID`, `NEEDS_QUERY`,
+   ambiguous results never refund blindly).
+5. Gateway outbox — `OutboxProcessorTest` (after-commit first attempt, backoff, dead letter,
+   task-specific exhaustion, inventory command acknowledgement).
+6. Reconciliation schedulers — `SchedulerTest` (stale scanner, reservation reaper, duplicate
+   payment by basket).
+7. Webhook controller — `WebhookControllerTest` (signature, replay, duplicate 200, unknown order
+   retained, refund settlement).
+8. Internal and demo endpoints — `InternalControllerTest`, `PosOrderControllerTest`,
+   `WebSecurityTest`, `RateLimitTest`.
+9. End-to-end HTTP — `scripts/e2e.sh` against the demo profile (happy path, refund, late payment,
+   force close, illegal calls).
+10. Audit relay — `AuditOutboxWriterTest` (after-commit materialisation), `AuditOutboxRelayTest`
+    (idempotency, backoff, dead letter), `AuditOutboxSweeperTest`.
 
 ## 6. Summary
 
@@ -137,8 +148,9 @@ These scenarios have no executable test because the code does not exist yet:
 | --- | --- | --- | --- |
 | Accepted transition rows (40) | 39 | 1 (4c unreachable branch) | 0 |
 | Rejected/no-op rows (8) | 7 | 1 (`ABNORMAL_REFUNDING` unknown id) | 0 |
-| Invariants (9) | 2 | 3 | 3 |
-| Cross-cutting layers | 8 test classes | — | outbox, pipeline, close API, E2E |
+| Invariants (9) | 5 | 3 | 1 (INV-9 is a scope boundary) |
+| Cross-cutting layers | 9 test classes | — | long-running contention, lock TTL renewal |
 
-The FSM decision layer is effectively complete. The remaining completeness risk is entirely in the
-execution layers, not in the transition matrix.
+The FSM decision layer is complete. The execution layers, outbox delivery, HTTP contract, and
+end-to-end demo path are now covered. Remaining gaps are hardening tests rather than missing
+behaviour.

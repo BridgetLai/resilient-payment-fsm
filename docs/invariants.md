@@ -39,11 +39,12 @@ the same order.
 **Spec relation.** Clarifies spec §3 Layer 1 and rule 1; matches design §8.
 
 **Enforced by.** `service/OrderService` (creation and submission), `service/PaymentService`
-(not yet implemented).
+(webhook callback path).
 
 **Tests.** `OrderServiceTest.inv2_*` cover creation, order-number idempotency, the gateway-outage
-retry, and concurrent retries converging on one channel transaction id. The `PaymentService`
-callback path is still a **GAP**.
+retry, and concurrent retries converging on one channel transaction id.
+`WebhookControllerTest.validDuplicatePaymentCallbackReturns200AndChangesStateOnce` covers the
+callback path.
 
 ## INV-3 — Callback matching is pair-exact
 
@@ -56,10 +57,12 @@ profile, a same-order `PAY_SUCCESS` carrying a different TxID does not occur.
 **Spec relation.** Deviates from rule 3b: the duplicate-payment sub-case is replaced by pair
 validation plus basket reconciliation.
 
-**Enforced by.** `security/WebhookVerificationService`, `service/PaymentPipeline` (not yet
-implemented), T+1 reconciler.
+**Enforced by.** `security/WebhookVerificationService`, `service/CallbackCorrelationService`,
+`service/PaymentService`, `service/PaymentPipeline`, `service/DuplicatePaymentReconciler`.
 
-**Tests.** **GAP** — webhook pipeline not yet implemented.
+**Tests.** `WebhookControllerTest.unknownOrderStillReturns200AndKeepsTheCallback` and
+`SchedulerTest.duplicatePaymentReconcilerAlertsOncePerBasket` cover pair validation and basket
+reconciliation. The post-close/refund invariant branch is covered by the same webhook path.
 
 ## INV-4 — No same-order retry
 
@@ -71,7 +74,7 @@ tests; this gateway profile never emits `RETRY_PAYMENT`.
 **Spec relation.** Deviates from rule 4b.
 
 **Enforced by.** `fsm/OrderTransitionTable` (row retained), `service/OrderService` (new order on
-re-collection, not yet implemented).
+re-collection).
 
 **Tests.** `rule4b_*` prove the row's decision logic only; no integration test asserts that
 re-collection creates a new order — **GAP**.
@@ -114,10 +117,10 @@ has an order in `PAYING` or `AMOUNT_MISMATCH`.
 **Spec relation.** Extends rule 3b and design §8. Split payments are out of scope.
 
 **Enforced by.** `service/OrderService` (active-basket guard and the `uk_active_basket` generated
-column), T+1 duplicate-payment reconciler (not yet implemented).
+column), `service/DuplicatePaymentReconciler`.
 
 **Tests.** `OrderServiceTest.inv7_*` cover the `PAYING` and `AMOUNT_MISMATCH` guard and the
-`PAY_FAILED` carve-out. The T+1 reconciler is still a **GAP**.
+`PAY_FAILED` carve-out. `SchedulerTest.duplicatePaymentReconciler*` cover the T+1 reconciler.
 
 ## INV-8 — Close-order actors are explicit
 
@@ -130,11 +133,11 @@ amount before refunding.
 
 **Spec relation.** Operationalises rules 4a, 5, 7, 10, and 16.
 
-**Enforced by.** `service/CloseOrderProcessor` (not yet implemented), outbox task
-`CLOSE_ORDER`.
+**Enforced by.** `outbox/CloseOrderProcessor`, outbox task `CLOSE_ORDER`.
 
-**Tests.** `rule7_*` prove the force-close decision only; the close API and "already paid"
-handling are **GAP**.
+**Tests.** `rule7_*` prove the force-close decision. `OutboxProcessorTest` covers the
+configuration close, `ALREADY_PAID` confirmation, `NEEDS_QUERY`, and ambiguous-result branches.
+`PosOrderControllerTest` covers the operator close APIs.
 
 ## INV-9 — Scope guardrail
 
