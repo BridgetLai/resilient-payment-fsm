@@ -35,6 +35,7 @@ server:
 security:
   webhook-secret: ${WEBHOOK_SECRET:}
   manager-token: ${MANAGER_TOKEN:}
+  token-secret: ${TOKEN_SECRET:}
   internal-token: ${INTERNAL_TOKEN:}
 
 inventory:

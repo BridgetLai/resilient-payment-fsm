@@ -4,6 +4,7 @@ demo:
 security:
   webhook-secret: dev-secret
   manager-token: demo-manager-token
+  token-secret: demo-token-secret
   internal-token: demo-internal-token
 
 payment-timeout: 20s
