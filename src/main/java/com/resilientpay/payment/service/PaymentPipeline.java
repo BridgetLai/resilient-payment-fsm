@@ -1,7 +1,5 @@
 package com.resilientpay.payment.service;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.resilientpay.payment.domain.context.PaymentEventPayload;
 import com.resilientpay.payment.domain.context.RefundEventPayload;
 import com.resilientpay.payment.domain.context.TransitionContext;
@@ -20,14 +18,13 @@ import com.resilientpay.payment.fsm.TransitionKind;
 import com.resilientpay.payment.fsm.TransitionOutcome;
 import com.resilientpay.payment.gateway.GatewayPaymentObservation;
 import com.resilientpay.payment.gateway.PaymentGatewayClient;
+import com.resilientpay.payment.outbox.AfterCommitDispatcher;
 import com.resilientpay.payment.persistence.entity.OrderEntity;
 import com.resilientpay.payment.persistence.entity.OrderItemEntity;
-import com.resilientpay.payment.persistence.entity.OutboxEventEntity;
 import com.resilientpay.payment.persistence.entity.RefundOrderEntity;
 import com.resilientpay.payment.persistence.mapper.OrderMapper;
 import com.resilientpay.payment.persistence.repository.OrderItemRepository;
 import com.resilientpay.payment.persistence.repository.OrderRepository;
-import com.resilientpay.payment.persistence.repository.OutboxEventRepository;
 import com.resilientpay.payment.persistence.repository.RefundOrderRepository;
 import com.resilientpay.payment.redis.DistributedLock;
 import com.resilientpay.payment.redis.IdempotencyFilter;
@@ -44,6 +41,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -71,10 +69,10 @@ public class PaymentPipeline {
     static final Duration LOCK_TTL = Duration.ofSeconds(5);
 
     /** Retry limit from the reconciliation contract; the outbox processor supplies real counts. */
-    static final int MAX_RETRY_COUNT = 6;
+    public static final int MAX_RETRY_COUNT = 6;
 
     private static final String ORDER_AGGREGATE_TYPE = "ORDER";
-    private static final String OUTBOX_PENDING = "PENDING";
+    private static final Duration OUTBOX_DELAY = Duration.ofSeconds(10);
     private static final String REFUND_ID_PREFIX = "ABN-";
     private static final String REFUND_TYPE_ABNORMAL = "ABNORMAL";
     private static final String REFUND_TYPE_ITEM = "ITEM";
@@ -89,7 +87,8 @@ public class PaymentPipeline {
     private final FsmEngine engine;
     private final AuditService audits;
     private final InventoryService inventory;
-    private final OutboxEventRepository outbox;
+    private final OutboxService outbox;
+    private final ObjectProvider<AfterCommitDispatcher> afterCommitDispatcher;
     private final RefundOrderRepository refunds;
     private final OrderItemRepository orderItems;
     private final AlertSink alerts;
@@ -97,7 +96,6 @@ public class PaymentPipeline {
     private final TransactionTemplate transactions;
     private final EntityManager entityManager;
     private final Clock clock;
-    private final ObjectMapper objectMapper;
 
     /**
      * Injected for the creation path (Task 15). It is deliberately not applied to non-creation
@@ -114,7 +112,8 @@ public class PaymentPipeline {
             OrderMapper mapper,
             AuditService audits,
             InventoryService inventory,
-            OutboxEventRepository outbox,
+            OutboxService outbox,
+            ObjectProvider<AfterCommitDispatcher> afterCommitDispatcher,
             RefundOrderRepository refunds,
             OrderItemRepository orderItems,
             AlertSink alerts,
@@ -122,7 +121,6 @@ public class PaymentPipeline {
             PlatformTransactionManager transactionManager,
             EntityManager entityManager,
             Clock clock,
-            ObjectMapper objectMapper,
             IdempotencyFilter idempotencyFilter,
             RefundCooldownFilter refundCooldownFilter) {
         this.lock = Objects.requireNonNull(lock, "lock");
@@ -131,13 +129,14 @@ public class PaymentPipeline {
         this.audits = Objects.requireNonNull(audits, "audits");
         this.inventory = Objects.requireNonNull(inventory, "inventory");
         this.outbox = Objects.requireNonNull(outbox, "outbox");
+        this.afterCommitDispatcher =
+                Objects.requireNonNull(afterCommitDispatcher, "afterCommitDispatcher");
         this.refunds = Objects.requireNonNull(refunds, "refunds");
         this.orderItems = Objects.requireNonNull(orderItems, "orderItems");
         this.alerts = Objects.requireNonNull(alerts, "alerts");
         this.gateway = Objects.requireNonNull(gateway, "gateway");
         this.entityManager = Objects.requireNonNull(entityManager, "entityManager");
         this.clock = Objects.requireNonNull(clock, "clock");
-        this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper");
         this.idempotencyFilter = Objects.requireNonNull(idempotencyFilter, "idempotencyFilter");
         this.refundCooldownFilter =
                 Objects.requireNonNull(refundCooldownFilter, "refundCooldownFilter");
@@ -217,7 +216,6 @@ public class PaymentPipeline {
 
         if (decision.outcome() == TransitionOutcome.REJECT) {
             auditRejected(snapshot, command, decision, observation);
-            registerAfterCommitDispatch();
             return TransitionResult.of(snapshot.status(), decision);
         }
         if (decision.outcome() == TransitionOutcome.SAME_STATE) {
@@ -239,7 +237,6 @@ public class PaymentPipeline {
 
         if (second.outcome() == TransitionOutcome.REJECT) {
             auditRejected(fresh, command, second, observation);
-            registerAfterCommitDispatch();
             return TransitionResult.of(fresh.status(), second);
         }
         if (second.outcome() == TransitionOutcome.SAME_STATE) {
@@ -280,7 +277,7 @@ public class PaymentPipeline {
                         timeoutElapsed,
                         command.managerOverrideValid(),
                         command.approvalValid(),
-                        0,
+                        command.retryCount(),
                         MAX_RETRY_COUNT,
                         refund == null ? null : refund.qty(),
                         refund == null ? null : refund.effectiveAmountMinor(),
@@ -393,7 +390,6 @@ public class PaymentPipeline {
                 decision.kind().name(),
                 command.actor(),
                 detail);
-        registerAfterCommitDispatch();
     }
 
     private void completeSameState(
@@ -418,7 +414,6 @@ public class PaymentPipeline {
                 decision.kind().name(),
                 command.actor(),
                 detail);
-        registerAfterCommitDispatch();
     }
 
     private void auditRejected(
@@ -500,15 +495,14 @@ public class PaymentPipeline {
         }
         payload.putAll(extra);
 
-        OutboxEventEntity row = new OutboxEventEntity();
-        row.setAggregateType(ORDER_AGGREGATE_TYPE);
-        row.setAggregateId(Long.toString(snapshot.id()));
-        row.setTaskType(taskType);
-        row.setPayload(toJson(payload));
-        row.setStatus(OUTBOX_PENDING);
-        row.setRetryCount(0);
-        row.setNextRetryAt(clock.instant());
-        outbox.save(row);
+        long outboxId =
+                outbox.enqueue(
+                        ORDER_AGGREGATE_TYPE,
+                        snapshot.id(),
+                        taskType,
+                        payload,
+                        clock.instant().plus(OUTBOX_DELAY));
+        registerAfterCommitDispatch(outboxId);
     }
 
     /**
@@ -802,25 +796,21 @@ public class PaymentPipeline {
                 observation.observedAt());
     }
 
-    private String toJson(Map<String, Object> payload) {
-        try {
-            return objectMapper.writeValueAsString(payload);
-        } catch (JsonProcessingException ex) {
-            throw new IllegalStateException("Could not serialize outbox payload", ex);
-        }
-    }
-
     /**
-     * Registers the after-commit seam. Layer 4 delivery is added by Task 19; the skeleton has no
-     * dispatch queue yet.
+     * Registers the after-commit delivery attempt for one newly written outbox row.
+     *
+     * <p>A rollback skips the callback, and the delayed sweep remains the fallback when delivery
+     * fails or the process crashes after commit.
      */
-    private static void registerAfterCommitDispatch() {
+    private void registerAfterCommitDispatch(long outboxId) {
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(
                     new TransactionSynchronization() {
                         @Override
                         public void afterCommit() {
-                            // Task 19 dispatches pending outbox rows here.
+                            afterCommitDispatcher
+                                    .getObject()
+                                    .dispatchAfterCommitAsync(outboxId);
                         }
                     });
         }
@@ -863,6 +853,7 @@ public class PaymentPipeline {
  * @param actor principal or subsystem that triggered the event
  * @param reason operator-supplied reason, or {@code null} when the trigger is automatic
  * @param refund refund-specific fields, or {@code null} for non-refund events
+ * @param retryCount delivery attempts already consumed, used by the rule 14c/16f guards
  */
 record TriggerCommand(
         OrderEvent event,
@@ -873,12 +864,16 @@ record TriggerCommand(
         boolean approvalValid,
         String actor,
         String reason,
-        RefundCommand refund) {
+        RefundCommand refund,
+        int retryCount) {
 
     TriggerCommand {
         Objects.requireNonNull(event, "event");
         if (orderNo == null || orderNo.isBlank()) {
             throw new IllegalArgumentException("orderNo must not be blank");
+        }
+        if (retryCount < 0) {
+            throw new IllegalArgumentException("retryCount must not be negative");
         }
     }
 
@@ -900,7 +895,31 @@ record TriggerCommand(
                 approvalValid,
                 actor,
                 reason,
-                null);
+                null,
+                0);
+    }
+
+    TriggerCommand(
+            OrderEvent event,
+            String orderNo,
+            GatewayObservation observation,
+            PaymentEventPayload payload,
+            boolean managerOverrideValid,
+            boolean approvalValid,
+            String actor,
+            String reason,
+            int retryCount) {
+        this(
+                event,
+                orderNo,
+                observation,
+                payload,
+                managerOverrideValid,
+                approvalValid,
+                actor,
+                reason,
+                null,
+                retryCount);
     }
 
     TriggerCommand(
@@ -920,7 +939,8 @@ record TriggerCommand(
                 approvalValid,
                 actor,
                 null,
-                null);
+                null,
+                0);
     }
 
     /**
@@ -941,7 +961,27 @@ record TriggerCommand(
             boolean approvalValid,
             String actor,
             String reason) {
+        return forRefund(event, orderNo, refund, approvalValid, actor, reason, 0);
+    }
+
+    static TriggerCommand forRefund(
+            OrderEvent event,
+            String orderNo,
+            RefundCommand refund,
+            boolean approvalValid,
+            String actor,
+            String reason,
+            int retryCount) {
         return new TriggerCommand(
-                event, orderNo, null, null, false, approvalValid, actor, reason, refund);
+                event,
+                orderNo,
+                null,
+                null,
+                false,
+                approvalValid,
+                actor,
+                reason,
+                refund,
+                retryCount);
     }
 }

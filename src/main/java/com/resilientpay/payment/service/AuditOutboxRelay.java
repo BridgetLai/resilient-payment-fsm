@@ -14,6 +14,7 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -65,6 +66,10 @@ public class AuditOutboxRelay {
         this.transactions =
                 new TransactionTemplate(
                         Objects.requireNonNull(transactionManager, "transactionManager"));
+        // The relay also runs from an after-commit callback, where the business transaction has
+        // committed but its resources are still bound to the thread.
+        this.transactions.setPropagationBehavior(
+                TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     /**
@@ -195,6 +200,9 @@ public class AuditOutboxRelay {
                     ALERT_PAYLOAD_INVALID);
         }
 
+        JsonNode detailNode = root.get("detail");
+        String detailJson =
+                detailNode == null || detailNode.isNull() ? null : detailNode.toString();
         return new Payload(
                 eventId,
                 row.aggregateType(),
@@ -204,7 +212,7 @@ public class AuditOutboxRelay {
                 text(root, "toState"),
                 outcome,
                 occurredAt,
-                row.payload());
+                detailJson);
     }
 
     private boolean auditExists(String eventId) {
@@ -268,7 +276,7 @@ public class AuditOutboxRelay {
                 payload.outcome(),
                 row.actor(),
                 payload.occurredAt(),
-                payload.rawJson());
+                payload.detailJson());
     }
 
     private static String text(JsonNode root, String field) {
@@ -300,7 +308,7 @@ public class AuditOutboxRelay {
             String toState,
             String outcome,
             Instant occurredAt,
-            String rawJson) {}
+            String detailJson) {}
 
     private static final class InvalidAuditPayloadException extends RuntimeException {
 

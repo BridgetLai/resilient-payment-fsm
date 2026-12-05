@@ -16,6 +16,7 @@ import com.resilientpay.payment.persistence.repository.OrderItemRepository;
 import com.resilientpay.payment.persistence.repository.OrderRepository;
 import com.resilientpay.payment.persistence.repository.RefundOrderRepository;
 import com.resilientpay.payment.web.AuthPrincipal;
+import java.time.Clock;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -44,16 +45,56 @@ public class RefundService {
     private final OrderRepository orders;
     private final OrderItemRepository orderItems;
     private final RefundOrderRepository refunds;
+    private final Clock clock;
 
     public RefundService(
             PaymentPipeline pipeline,
             OrderRepository orders,
             OrderItemRepository orderItems,
-            RefundOrderRepository refunds) {
+            RefundOrderRepository refunds,
+            Clock clock) {
         this.pipeline = Objects.requireNonNull(pipeline, "pipeline");
         this.orders = Objects.requireNonNull(orders, "orders");
         this.orderItems = Objects.requireNonNull(orderItems, "orderItems");
         this.refunds = Objects.requireNonNull(refunds, "refunds");
+        this.clock = Objects.requireNonNull(clock, "clock");
+    }
+
+    /**
+     * Applies a definitive refund submission failure.
+     *
+     * <p>A non-retryable rejection drives rule 14b immediately. Retry exhaustion drives rule 14c
+     * with the consumed retry count so the FSM guard sees the real attempt count.
+     *
+     * @param orderNo merchant order number
+     * @param refundId refund identifier used as the gateway idempotency key
+     * @param failureCode provider failure code, or a synthetic exhaustion reason
+     * @param exhausted whether the retry budget is exhausted rather than non-retryable
+     * @return resulting order state and decision
+     */
+    public TransitionResult recordSubmissionFailure(
+            String orderNo, String refundId, String failureCode, boolean exhausted) {
+        OrderEvent event =
+                exhausted ? OrderEvent.REFUND_FAILED_EXHAUSTED : OrderEvent.REFUND_REJECTED;
+        RefundEventPayload payload =
+                new RefundEventPayload(
+                        UUID.randomUUID().toString(),
+                        OrderEvent.REFUND_CALLBACK_FAILED,
+                        null,
+                        orderNo,
+                        refundId,
+                        null,
+                        failureCode,
+                        clock.instant());
+        return dispatch(
+                TriggerCommand.forRefund(
+                        event,
+                        orderNo,
+                        RefundCommand.forCallback(payload),
+                        false,
+                        "outbox",
+                        failureCode,
+                        exhausted ? PaymentPipeline.MAX_RETRY_COUNT : 0));
     }
 
     /**
@@ -80,7 +121,7 @@ public class RefundService {
         long amountMinor = refundAmount(item, qty);
 
         if (!pipeline.applyRefundCooldown(order.getId(), itemId, qty, force)) {
-            throw new IllegalStateException("Refund cooldown is active for item " + itemId);
+            throw new RefundCooldownException("Refund cooldown is active for item " + itemId);
         }
 
         String refundId = REFUND_ID_PREFIX + UUID.randomUUID();
@@ -93,9 +134,10 @@ public class RefundService {
                         actor(principal),
                         null);
         TransitionResult result = dispatch(command);
+        result.requireAccepted();
         if (result.status() != OrderState.REFUNDING) {
-            throw new IllegalStateException(
-                    "Item refund was rejected: " + result.decision().reason());
+            throw new InvalidTransitionException(
+                    "Item refund did not start: " + result.decision().reason());
         }
 
         RefundOrderEntity stored =

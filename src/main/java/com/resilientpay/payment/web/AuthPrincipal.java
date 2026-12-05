@@ -1,5 +1,6 @@
 package com.resilientpay.payment.web;
 
+import com.resilientpay.payment.service.ForbiddenException;
 import java.util.Set;
 
 /**
@@ -34,5 +35,45 @@ public record AuthPrincipal(
      */
     public boolean hasScope(String scope) {
         return scopes.contains(scope);
+    }
+
+    /**
+     * Rejects a request that targets a different store than the credential is bound to.
+     *
+     * @param requestedStoreId store id from the request, or {@code null}
+     * @throws ForbiddenException when both ids are present and differ
+     */
+    public void requireStore(String requestedStoreId) {
+        if (requestedStoreId != null
+                && storeId != null
+                && !storeId.equals(requestedStoreId)) {
+            throw new ForbiddenException("Credential is bound to a different store");
+        }
+    }
+
+    /**
+     * Rejects a request that targets a different terminal than the credential is bound to.
+     *
+     * @param requestedTerminalId terminal id from the request, or {@code null}
+     * @throws ForbiddenException when both ids are present and differ
+     */
+    public void requireTerminal(String requestedTerminalId) {
+        if (requestedTerminalId != null
+                && terminalId != null
+                && !terminalId.equals(requestedTerminalId)) {
+            throw new ForbiddenException("Credential is bound to a different terminal");
+        }
+    }
+
+    /**
+     * Rejects a caller that lacks a required permission scope.
+     *
+     * @param scope required scope
+     * @throws ForbiddenException when the scope is absent
+     */
+    public void requireScope(String scope) {
+        if (!hasScope(scope)) {
+            throw new ForbiddenException("Missing required scope: " + scope);
+        }
     }
 }

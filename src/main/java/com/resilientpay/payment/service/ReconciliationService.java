@@ -42,22 +42,80 @@ public class ReconciliationService {
      * @return resulting order state and FSM decision
      * @throws OrderNotFoundException when the order does not exist
      */
+    /**
+     * Applies rule 16f after the status-check outbox task exhausts its retry budget.
+     *
+     * <p>The observation is forced to unreachable so no further gateway call is made: the FSM
+     * expires a stale {@code PAYING} order with reconciliation set, and keeps a terminal order in
+     * place with reconciliation set.
+     *
+     * @param orderNo merchant order number
+     * @return resulting order state and decision
+     * @throws OrderNotFoundException when the order does not exist
+     */
+    public TransitionResult statusCheckExhausted(String orderNo) {
+        orders.findByOrderNo(orderNo).orElseThrow(() -> new OrderNotFoundException(orderNo));
+        return pipeline.handle(
+                new TriggerCommand(
+                        OrderEvent.STATUS_CHECK,
+                        orderNo,
+                        PaymentPipeline.toDomain(
+                                GatewayPaymentObservation.unreachable(orderNo)),
+                        null,
+                        false,
+                        false,
+                        "scheduler",
+                        null,
+                        PaymentPipeline.MAX_RETRY_COUNT));
+    }
+
     public TransitionResult statusCheck(String orderNo) {
+        return statusCheckWithObservation(orderNo).result();
+    }
+
+    /**
+     * Performs one status check and returns both the observation and the resulting order state.
+     *
+     * @param orderNo merchant order number
+     * @return observation, resulting state, and reconciliation flag after the transition
+     * @throws OrderNotFoundException when the order does not exist
+     */
+    public StatusCheckOutcome statusCheckWithObservation(String orderNo) {
         OrderEntity order =
                 orders.findByOrderNo(orderNo)
                         .orElseThrow(() -> new OrderNotFoundException(orderNo));
         GatewayPaymentObservation observation = gateway.queryPayment(orderNo);
         OrderEvent event = eventFor(order.getStatus(), observation.status());
-        return pipeline.handle(
-                new TriggerCommand(
-                        event,
-                        orderNo,
-                        PaymentPipeline.toDomain(observation),
-                        null,
-                        false,
-                        false,
-                        "reconciliation"));
+        TransitionResult result =
+                pipeline.handle(
+                        new TriggerCommand(
+                                event,
+                                orderNo,
+                                PaymentPipeline.toDomain(observation),
+                                null,
+                                false,
+                                false,
+                                "reconciliation"));
+        OrderEntity after =
+                orders.findByOrderNo(orderNo)
+                        .orElseThrow(() -> new OrderNotFoundException(orderNo));
+        return new StatusCheckOutcome(
+                orderNo, observation.status(), result, after.isNeedReconcile());
     }
+
+    /**
+     * Result of one status check.
+     *
+     * @param orderNo merchant order number
+     * @param observation gateway observation status
+     * @param result pipeline result
+     * @param needReconcile reconciliation flag after the transition
+     */
+    public record StatusCheckOutcome(
+            String orderNo,
+            ObservationStatus observation,
+            TransitionResult result,
+            boolean needReconcile) {}
 
     private static OrderEvent eventFor(OrderState state, ObservationStatus observation) {
         boolean terminalPayment =

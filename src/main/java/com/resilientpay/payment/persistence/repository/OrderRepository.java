@@ -17,6 +17,26 @@ public interface OrderRepository extends JpaRepository<OrderEntity, Long> {
 
     List<OrderEntity> findByBasketId(String basketId);
 
+    /**
+     * Finds baskets that have more than one paid order.
+     *
+     * <p>One physical basket expects one successful payment. More than one {@code PAID} order with
+     * the same basket id is a cross-order duplicate charge and must be reconciled.
+     *
+     * @return basket identifiers with more than one paid order
+     */
+    @Query(
+            value =
+                    """
+                    SELECT basket_id
+                      FROM t_order
+                     WHERE status = 'PAID'
+                     GROUP BY basket_id
+                    HAVING COUNT(*) > 1
+                    """,
+            nativeQuery = true)
+    List<String> findBasketsWithMultiplePaidOrders();
+
     List<OrderEntity> findByStatusAndPaymentTimeoutAtLessThanEqual(
             OrderState status, Instant paymentTimeoutAt);
 
@@ -105,6 +125,44 @@ public interface OrderRepository extends JpaRepository<OrderEntity, Long> {
                     """,
             nativeQuery = true)
     int clearNeedReconcile(@Param("id") long id);
+
+    /**
+     * Sets the reconciliation flag after an outbox task exhausts or fails definitively.
+     *
+     * @param id order identifier
+     * @return number of updated rows, {@code 1} when the flag changed and {@code 0} otherwise
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(
+            value =
+                    """
+                    UPDATE t_order
+                       SET need_reconcile = TRUE,
+                           version = version + 1
+                     WHERE id = :id
+                       AND need_reconcile = FALSE
+                    """,
+            nativeQuery = true)
+    int setNeedReconcile(@Param("id") long id);
+
+    /**
+     * Records that the gateway transaction is confirmed closed.
+     *
+     * @param id order identifier
+     * @return number of updated rows, {@code 1} when the flag changed and {@code 0} otherwise
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(
+            value =
+                    """
+                    UPDATE t_order
+                       SET gateway_closed = TRUE,
+                           version = version + 1
+                     WHERE id = :id
+                       AND gateway_closed = FALSE
+                    """,
+            nativeQuery = true)
+    int markGatewayClosed(@Param("id") long id);
 
     /**
      * String-typed form of {@link #casStatus} used by the native query so that enum values bind as

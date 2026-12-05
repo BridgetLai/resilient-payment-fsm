@@ -7,6 +7,7 @@ import com.resilientpay.payment.persistence.entity.AuditLogEntity;
 import com.resilientpay.payment.persistence.repository.AuditLogRepository;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.time.Clock;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -16,12 +17,13 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.interceptor.TransactionAspectSupport;
 
 /**
- * Writes durable audit rows for order decisions.
+ * Writes durable audit facts for order decisions.
  *
- * <p>Rejected transitions and guard failures must leave a trace even when the surrounding business
- * transaction rolls back. Both record methods therefore run in a {@code REQUIRES_NEW} transaction.
- * Audit is best-effort: a failure to serialize or persist the detail is logged and counted, and the
- * new transaction is marked rollback-only, so the business path never sees an audit exception.
+ * <p>Accepted transitions write a pending audit intent in the caller's business transaction and are
+ * materialised asynchronously by {@link AuditOutboxRelay}. Rejected transitions have no business
+ * change to commit, so they write {@code t_audit_log} directly in a {@code REQUIRES_NEW}
+ * transaction that survives a caller rollback. Audit is best-effort: a serialization or persistence
+ * failure is logged and counted, and never escapes into the business path.
  */
 @Service
 public class AuditService {
@@ -31,28 +33,35 @@ public class AuditService {
     private static final String FAILURE_COUNTER = "payment.audit.failures";
 
     private final AuditLogRepository audits;
+    private final AuditOutboxWriter outboxWriter;
     private final ObjectMapper objectMapper;
     private final MeterRegistry meterRegistry;
+    private final Clock clock;
 
     public AuditService(
-            AuditLogRepository audits, ObjectMapper objectMapper, MeterRegistry meterRegistry) {
+            AuditLogRepository audits,
+            AuditOutboxWriter outboxWriter,
+            ObjectMapper objectMapper,
+            MeterRegistry meterRegistry,
+            Clock clock) {
         this.audits = audits;
+        this.outboxWriter = outboxWriter;
         this.objectMapper = objectMapper;
         this.meterRegistry = meterRegistry;
+        this.clock = clock;
     }
 
     /**
-     * Records a transition decision in its own committed transaction.
+     * Records an accepted transition as an audit intent in the caller's transaction.
      *
      * @param orderId order the decision belongs to
      * @param event event name from the FSM contract
      * @param from state before the decision, or {@code null} when not applicable
      * @param to state after the decision, or {@code null} when not applicable
-     * @param outcome decision outcome such as {@code APPLIED} or {@code INVALID_TRANSITION}
+     * @param outcome decision outcome such as {@code APPLIED}
      * @param actor principal or subsystem that made the decision
      * @param detail structured detail serialized as JSON
      */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void record(
             long orderId,
             String event,
@@ -61,35 +70,25 @@ public class AuditService {
             String outcome,
             String actor,
             Map<String, Object> detail) {
-        AuditLogEntity row = new AuditLogEntity();
-        row.setAggregateType(AuditLogRepository.ORDER_AGGREGATE_TYPE);
-        row.setAggregateId(Long.toString(orderId));
-        row.setEventType(event);
-        row.setFromState(from == null ? null : from.name());
-        row.setToState(to == null ? null : to.name());
-        row.setOutcome(outcome);
-        row.setActor(actor);
-
         try {
-            row.setDetail(serialize(detail));
-            audits.saveAndFlush(row);
+            outboxWriter.recordAccepted(
+                    new AuditEvent(
+                            AuditLogRepository.ORDER_AGGREGATE_TYPE,
+                            Long.toString(orderId),
+                            event,
+                            from == null ? null : from.name(),
+                            to == null ? null : to.name(),
+                            outcome,
+                            actor,
+                            clock.instant(),
+                            detail));
         } catch (RuntimeException ex) {
-            log.error(
-                    "Failed to persist audit row for order {} event {} outcome {}",
-                    orderId,
-                    event,
-                    outcome,
-                    ex);
-            Counter.builder(FAILURE_COUNTER)
-                    .description("Audit rows that could not be persisted")
-                    .register(meterRegistry)
-                    .increment();
-            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+            recordFailure(orderId, event, outcome, ex);
         }
     }
 
     /**
-     * Records a rejected transition, which has no before/after state.
+     * Records a rejected transition in its own committed transaction.
      *
      * @param orderId order the rejection belongs to
      * @param event event that was rejected
@@ -99,7 +98,32 @@ public class AuditService {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordRejected(
             long orderId, String event, String outcome, Map<String, Object> detail) {
-        record(orderId, event, null, null, outcome, null, detail);
+        AuditLogEntity row = new AuditLogEntity();
+        row.setAggregateType(AuditLogRepository.ORDER_AGGREGATE_TYPE);
+        row.setAggregateId(Long.toString(orderId));
+        row.setEventType(event);
+        row.setOutcome(outcome);
+
+        try {
+            row.setDetail(serialize(detail));
+            audits.saveAndFlush(row);
+        } catch (RuntimeException ex) {
+            recordFailure(orderId, event, outcome, ex);
+            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+        }
+    }
+
+    private void recordFailure(long orderId, String event, String outcome, RuntimeException ex) {
+        log.error(
+                "Failed to persist audit row for order {} event {} outcome {}",
+                orderId,
+                event,
+                outcome,
+                ex);
+        Counter.builder(FAILURE_COUNTER)
+                .description("Audit rows that could not be persisted")
+                .register(meterRegistry)
+                .increment();
     }
 
     private String serialize(Map<String, Object> detail) {

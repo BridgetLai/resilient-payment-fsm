@@ -98,7 +98,8 @@ class RefundServiceTest extends AbstractIntegrationTest {
 
         List<OutboxEventEntity> tasks = refundTasks(order);
         assertThat(tasks).hasSize(1);
-        assertThat(tasks.get(0).getStatus()).isEqualTo("PENDING");
+        // The after-commit channel delivers the accepted refund and marks the row sent.
+        assertThat(tasks.get(0).getStatus()).isEqualTo("SENT");
         assertThat(tasks.get(0).getPayload()).contains(refund.refundId());
     }
 

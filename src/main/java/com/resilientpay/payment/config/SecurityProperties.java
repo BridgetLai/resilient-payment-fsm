@@ -1,5 +1,6 @@
 package com.resilientpay.payment.config;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -36,6 +37,18 @@ public class SecurityProperties {
      */
     private String managerToken = "";
 
+    /** HMAC secret used to sign and verify POS and operations bearer tokens. */
+    private String tokenSecret = "";
+
+    /** Token required by internal service endpoints. Blank denies every internal call. */
+    private String internalToken = "";
+
+    /** Maximum requests allowed per credential inside one rate-limit window. */
+    private int rateLimitRequests = 120;
+
+    /** Length of the per-credential rate-limit window. */
+    private Duration rateLimitWindow = Duration.ofMinutes(1);
+
     public String getWebhookSecret() {
         return webhookSecret;
     }
@@ -69,5 +82,38 @@ public class SecurityProperties {
 
     public void setManagerToken(String managerToken) {
         this.managerToken = Objects.requireNonNull(managerToken, "managerToken must not be null");
+    }
+
+    public String getTokenSecret() {
+        return tokenSecret;
+    }
+
+    public void setTokenSecret(String tokenSecret) {
+        this.tokenSecret = Objects.requireNonNull(tokenSecret, "tokenSecret must not be null");
+    }
+
+    public String getInternalToken() {
+        return internalToken;
+    }
+
+    public void setInternalToken(String internalToken) {
+        this.internalToken = Objects.requireNonNull(internalToken, "internalToken must not be null");
+    }
+
+    public int getRateLimitRequests() {
+        return rateLimitRequests;
+    }
+
+    public void setRateLimitRequests(int rateLimitRequests) {
+        this.rateLimitRequests = rateLimitRequests;
+    }
+
+    public Duration getRateLimitWindow() {
+        return rateLimitWindow;
+    }
+
+    public void setRateLimitWindow(Duration rateLimitWindow) {
+        this.rateLimitWindow =
+                Objects.requireNonNull(rateLimitWindow, "rateLimitWindow must not be null");
     }
 }
