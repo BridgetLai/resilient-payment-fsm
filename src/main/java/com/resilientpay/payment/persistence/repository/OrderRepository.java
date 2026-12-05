@@ -17,6 +17,26 @@ public interface OrderRepository extends JpaRepository<OrderEntity, Long> {
 
     List<OrderEntity> findByBasketId(String basketId);
 
+    /**
+     * Finds baskets that have more than one paid order.
+     *
+     * <p>One physical basket expects one successful payment. More than one {@code PAID} order with
+     * the same basket id is a cross-order duplicate charge and must be reconciled.
+     *
+     * @return basket identifiers with more than one paid order
+     */
+    @Query(
+            value =
+                    """
+                    SELECT basket_id
+                      FROM t_order
+                     WHERE status = 'PAID'
+                     GROUP BY basket_id
+                    HAVING COUNT(*) > 1
+                    """,
+            nativeQuery = true)
+    List<String> findBasketsWithMultiplePaidOrders();
+
     List<OrderEntity> findByStatusAndPaymentTimeoutAtLessThanEqual(
             OrderState status, Instant paymentTimeoutAt);
 
