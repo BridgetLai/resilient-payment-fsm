@@ -7,7 +7,9 @@ import com.resilientpay.payment.service.ForbiddenException;
 import com.resilientpay.payment.service.GatewayUnavailableException;
 import com.resilientpay.payment.service.InsufficientStoreStockException;
 import com.resilientpay.payment.service.InvalidOrderException;
+import com.resilientpay.payment.service.InvalidTransitionException;
 import com.resilientpay.payment.service.OrderCreationInProgressException;
+import com.resilientpay.payment.service.RefundCooldownException;
 import com.resilientpay.payment.service.OrderNotFoundException;
 import com.resilientpay.payment.service.OverRefundException;
 import com.resilientpay.payment.security.ReplayRejectedException;
@@ -24,6 +26,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -59,6 +62,17 @@ public class GlobalExceptionHandler {
         return error(HttpStatus.UNAUTHORIZED, "REPLAY_REJECTED", ex.getMessage(), null, request);
     }
 
+    @ExceptionHandler(MissingRequestHeaderException.class)
+    ResponseEntity<ApiError> missingHeader(
+            MissingRequestHeaderException ex, HttpServletRequest request) {
+        return error(
+                HttpStatus.UNAUTHORIZED,
+                "UNAUTHORIZED",
+                "Missing required header: " + ex.getHeaderName(),
+                null,
+                request);
+    }
+
     @ExceptionHandler(ForbiddenException.class)
     ResponseEntity<ApiError> forbidden(ForbiddenException ex, HttpServletRequest request) {
         return error(HttpStatus.FORBIDDEN, "FORBIDDEN", ex.getMessage(), null, request);
@@ -92,6 +106,23 @@ public class GlobalExceptionHandler {
     })
     ResponseEntity<ApiError> versionConflict(RuntimeException ex, HttpServletRequest request) {
         return error(HttpStatus.CONFLICT, "VERSION_CONFLICT", ex.getMessage(), null, request);
+    }
+
+    @ExceptionHandler(InvalidTransitionException.class)
+    ResponseEntity<ApiError> invalidTransition(
+            InvalidTransitionException ex, HttpServletRequest request) {
+        return error(
+                HttpStatus.UNPROCESSABLE_ENTITY,
+                "INVALID_TRANSITION",
+                ex.getMessage(),
+                null,
+                request);
+    }
+
+    @ExceptionHandler(RefundCooldownException.class)
+    ResponseEntity<ApiError> refundCooldown(
+            RefundCooldownException ex, HttpServletRequest request) {
+        return error(HttpStatus.CONFLICT, "REFUND_COOLDOWN", ex.getMessage(), null, request);
     }
 
     @ExceptionHandler(OverRefundException.class)

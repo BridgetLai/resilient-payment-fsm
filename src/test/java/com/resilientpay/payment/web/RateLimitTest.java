@@ -1,15 +1,17 @@
 package com.resilientpay.payment.web;
 
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.resilientpay.payment.AbstractIntegrationTest;
+import java.time.Instant;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -27,15 +29,26 @@ class RateLimitTest extends AbstractIntegrationTest {
 
     @Autowired MockMvc mockMvc;
 
+    @Autowired TokenService tokens;
+
     @Test
     void exceedingTheCredentialBucketIs429WithRetryAfter() throws Exception {
-        String token = "pos-S001-T01";
+        String token = tokens.issuePos(null, "S001", "T01", Instant.now().plusSeconds(3600));
+        String body = "{\"storeId\":\"S001\",\"terminalId\":\"T01\"}";
         for (int i = 0; i < 3; i++) {
-            mockMvc.perform(get("/api/v1/test/ping").header("Authorization", "Bearer " + token))
+            mockMvc.perform(
+                            post("/api/v1/test/pos/orders")
+                                    .header("Authorization", "Bearer " + token)
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content(body))
                     .andExpect(status().isOk());
         }
 
-        mockMvc.perform(get("/api/v1/test/ping").header("Authorization", "Bearer " + token))
+        mockMvc.perform(
+                        post("/api/v1/test/pos/orders")
+                                .header("Authorization", "Bearer " + token)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(body))
                 .andExpect(status().isTooManyRequests())
                 .andExpect(header().exists("Retry-After"))
                 .andExpect(jsonPath("$.code").value("RATE_LIMITED"))

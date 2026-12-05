@@ -60,6 +60,15 @@ class WebhookControllerTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void missingSignatureHeaderIs401() throws Exception {
+        mockMvc.perform(
+                        payRequest("{\"eventId\":\"evt-nohdr\",\"eventType\":\"PAY_SUCCESS\"}")
+                                .header("Content-Type", "application/json"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+    }
+
+    @Test
     void invalidSignatureIs401() throws Exception {
         String body = payBody("evt-1", "A1", "tx-A1");
         mockMvc.perform(signed(payRequest(body), body, "bad-signature"))

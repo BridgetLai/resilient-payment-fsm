@@ -810,7 +810,7 @@ public class PaymentPipeline {
                         public void afterCommit() {
                             afterCommitDispatcher
                                     .getObject()
-                                    .dispatchAfterCommit(outboxId);
+                                    .dispatchAfterCommitAsync(outboxId);
                         }
                     });
         }

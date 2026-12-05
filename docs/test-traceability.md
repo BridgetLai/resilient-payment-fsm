@@ -13,7 +13,7 @@ Status legend:
 - `GAP` — no test, or the code path does not exist yet.
 
 Coverage in this file is **decision-level** unless the row says otherwise. Pipeline, HTTP, and
-scheduler integration are tracked in §5. Current suite: 257 tests.
+scheduler integration are tracked in §5. Current suite: 267 tests.
 
 ---
 

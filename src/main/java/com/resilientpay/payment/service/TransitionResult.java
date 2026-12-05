@@ -3,6 +3,7 @@ package com.resilientpay.payment.service;
 import com.resilientpay.payment.domain.order.OrderState;
 import com.resilientpay.payment.fsm.TransitionDecision;
 import com.resilientpay.payment.fsm.TransitionKind;
+import com.resilientpay.payment.fsm.TransitionOutcome;
 import java.util.Objects;
 
 /**
@@ -36,5 +37,16 @@ public record TransitionResult(
                 decision.kind() == TransitionKind.IDEMPOTENT
                         || decision.kind() == TransitionKind.DUPLICATE_PAYMENT_ALERT;
         return new TransitionResult(status, decision, duplicate);
+    }
+
+    /**
+     * Rejects an operation whose FSM decision was a rejection.
+     *
+     * @throws InvalidTransitionException when the FSM rejected the event
+     */
+    public void requireAccepted() {
+        if (decision.outcome() == TransitionOutcome.REJECT) {
+            throw new InvalidTransitionException(decision.reason());
+        }
     }
 }

@@ -31,7 +31,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private static final String BEARER_PREFIX = "Bearer ";
     private static final String INTERNAL_TOKEN_HEADER = "X-Internal-Token";
     private static final String API_PREFIX = "/api/";
+    private static final String WEBHOOK_PREFIX = "/api/v1/webhooks/";
     private static final String RATE_LIMITED = "RATE_LIMITED";
+    private static final int MAX_TRACKED_KEYS = 10_000;
 
     private final SecurityProperties properties;
     private final ObjectMapper objectMapper;
@@ -51,7 +53,12 @@ public class RateLimitFilter extends OncePerRequestFilter {
             HttpServletResponse response,
             FilterChain filterChain)
             throws ServletException, IOException {
-        if (!request.getRequestURI().startsWith(API_PREFIX)) {
+        String path = request.getRequestURI();
+        // Reads are not metered, and webhook delivery is authenticated by signature and must not
+        // be rejected with a status the gateway contract does not define.
+        if (!path.startsWith(API_PREFIX)
+                || path.startsWith(WEBHOOK_PREFIX)
+                || !"POST".equalsIgnoreCase(request.getMethod())) {
             filterChain.doFilter(request, response);
             return;
         }
@@ -70,6 +77,11 @@ public class RateLimitFilter extends OncePerRequestFilter {
                             return new Window(
                                     existing.windowStartEpochSecond(), existing.count() + 1);
                         });
+
+        if (windows.size() > MAX_TRACKED_KEYS) {
+            windows.entrySet().removeIf(entry -> now - entry.getValue().windowStartEpochSecond()
+                    >= windowSeconds);
+        }
 
         if (window.count() > properties.getRateLimitRequests()) {
             long retryAfter = Math.max(1, windowSeconds - (now - window.windowStartEpochSecond()));

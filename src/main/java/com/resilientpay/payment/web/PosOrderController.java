@@ -106,7 +106,7 @@ public class PosOrderController {
             @Valid @RequestBody CancelRequest body,
             @RequestAttribute(AuthInterceptor.PRINCIPAL_ATTRIBUTE) AuthPrincipal principal) {
         principal.requireScope(SCOPE_CANCEL);
-        lifecycle.cancel(orderNo, body.reason(), principal);
+        lifecycle.cancel(orderNo, body.reason(), principal).requireAccepted();
         return OrderResponse.from(queries.get(orderNo, principal));
     }
 
@@ -118,7 +118,7 @@ public class PosOrderController {
         if (!principal.manager()) {
             throw new ForbiddenException("A valid manager override is required");
         }
-        lifecycle.forceClose(orderNo, body.reason(), principal, null);
+        lifecycle.forceClose(orderNo, body.reason(), principal, null).requireAccepted();
         return OrderResponse.from(queries.get(orderNo, principal));
     }
 
@@ -156,7 +156,7 @@ public class PosOrderController {
             @Valid @RequestBody ResolveMismatchRequest body,
             @RequestAttribute(AuthInterceptor.PRINCIPAL_ATTRIBUTE) AuthPrincipal principal) {
         principal.requireScope(SCOPE_MISMATCH_RESOLVE);
-        mismatch.resolve(orderNo, body.approvalRef(), body.reason(), principal);
+        mismatch.resolve(orderNo, body.approvalRef(), body.reason(), principal).requireAccepted();
         return OrderResponse.from(queries.get(orderNo, principal));
     }
 
@@ -168,8 +168,10 @@ public class PosOrderController {
         principal.requireScope(SCOPE_REFUND_RESOLVE);
         Long writeOffAmountMinor =
                 body.writeOffAmount() == null ? null : body.writeOffAmount().amountMinor();
-        refunds.manualResolve(
-                orderNo, body.outcome(), body.note(), writeOffAmountMinor, principal);
+        refunds
+                .manualResolve(
+                        orderNo, body.outcome(), body.note(), writeOffAmountMinor, principal)
+                .requireAccepted();
         return OrderResponse.from(queries.get(orderNo, principal));
     }
 

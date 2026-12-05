@@ -65,14 +65,7 @@ public class AuthInterceptor implements HandlerInterceptor {
             throw new UnauthorizedException("A bearer token is required");
         }
         String bearer = authorization.substring(BEARER_PREFIX.length()).trim();
-        AuthPrincipal principal;
-        if (bearer.startsWith("pos-")) {
-            principal = tokens.parsePos(bearer);
-        } else if (bearer.startsWith("ops-")) {
-            principal = tokens.parseOps(bearer);
-        } else {
-            throw new UnauthorizedException("Unsupported bearer token");
-        }
+        AuthPrincipal principal = tokens.parseBearer(bearer);
 
         String managerOverride = request.getHeader(MANAGER_OVERRIDE_HEADER);
         if (managerOverride != null && !managerOverride.isBlank()) {

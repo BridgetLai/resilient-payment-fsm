@@ -15,11 +15,15 @@ import com.resilientpay.payment.persistence.entity.StoreInventoryEntity;
 import com.resilientpay.payment.persistence.repository.OrderRepository;
 import com.resilientpay.payment.persistence.repository.RefundOrderRepository;
 import com.resilientpay.payment.persistence.repository.StoreInventoryRepository;
+import com.resilientpay.payment.redis.RedisKeys;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -48,6 +52,10 @@ class PosOrderControllerTest extends AbstractIntegrationTest {
 
     @Autowired StoreInventoryRepository storeInventory;
 
+    @Autowired StringRedisTemplate redis;
+
+    @Autowired TokenService tokens;
+
     private String store;
     private String token;
 
@@ -55,7 +63,9 @@ class PosOrderControllerTest extends AbstractIntegrationTest {
     void setUp() {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         store = "ST" + suffix;
-        token = "pos-" + store + "-T01";
+        token =
+                tokens.issuePos(
+                        MERCHANT_ID, store, "T01", Instant.now().plusSeconds(3600));
         seedStorePool(store);
     }
 
@@ -135,7 +145,14 @@ class PosOrderControllerTest extends AbstractIntegrationTest {
         // When / Then
         mockMvc.perform(
                         get("/api/v1/orders/" + order.getOrderNo())
-                                .header("Authorization", "Bearer pos-STOTHER-T01"))
+                                .header(
+                                        "Authorization",
+                                        "Bearer "
+                                                + tokens.issuePos(
+                                                        null,
+                                                        "STOTHER",
+                                                        "T01",
+                                                        Instant.now().plusSeconds(3600))))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("NOT_FOUND"));
     }
@@ -194,6 +211,82 @@ class PosOrderControllerTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void forceCloseAfterPaymentIs422() throws Exception {
+        // Given
+        OrderEntity order = seedOrder(OrderState.PAID, ORDER_AMOUNT_MINOR);
+
+        // When / Then
+        mockMvc.perform(
+                        post("/api/v1/pos/orders/" + order.getOrderNo() + "/force-close")
+                                .header("Authorization", "Bearer " + token)
+                                .header("X-Manager-Override", "test-manager")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"reason\":\"GATEWAY_OUTAGE\"}"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("INVALID_TRANSITION"));
+    }
+
+    @Test
+    void cancelAfterPaymentIs422() throws Exception {
+        // Given
+        OrderEntity order = seedOrder(OrderState.PAID, ORDER_AMOUNT_MINOR);
+
+        // When / Then
+        mockMvc.perform(
+                        post("/api/v1/pos/orders/" + order.getOrderNo() + "/cancel")
+                                .header("Authorization", "Bearer " + token)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"reason\":\"CUSTOMER_CHANGED_MIND\"}"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("INVALID_TRANSITION"));
+    }
+
+    @Test
+    void refundOnAmountMismatchIs422() throws Exception {
+        // Given
+        OrderEntity order = seedOrder(OrderState.AMOUNT_MISMATCH, 10000L);
+        long itemId = order.getItems().get(0).getId();
+
+        // When / Then
+        mockMvc.perform(
+                        post("/api/v1/pos/orders/"
+                                        + order.getOrderNo()
+                                        + "/items/"
+                                        + itemId
+                                        + "/refunds")
+                                .header("Authorization", "Bearer " + token)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"qty\":1,\"reason\":\"DAMAGED\",\"force\":false}"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("INVALID_TRANSITION"));
+    }
+
+    @Test
+    void refundDuringCooldownIs409() throws Exception {
+        // Given
+        OrderEntity order = seedOrder(OrderState.PAID, ORDER_AMOUNT_MINOR);
+        long itemId = order.getItems().get(0).getId();
+        redis.opsForValue()
+                .set(
+                        RedisKeys.refundCooldown(order.getId(), itemId, 1),
+                        "1",
+                        Duration.ofSeconds(10));
+
+        // When / Then
+        mockMvc.perform(
+                        post("/api/v1/pos/orders/"
+                                        + order.getOrderNo()
+                                        + "/items/"
+                                        + itemId
+                                        + "/refunds")
+                                .header("Authorization", "Bearer " + token)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"qty\":1,\"reason\":\"DAMAGED\",\"force\":false}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("REFUND_COOLDOWN"));
+    }
+
+    @Test
     void overRefundIs422() throws Exception {
         // Given
         OrderEntity order = seedOrder(OrderState.PAID, ORDER_AMOUNT_MINOR);
@@ -249,7 +342,7 @@ class PosOrderControllerTest extends AbstractIntegrationTest {
 
         mockMvc.perform(
                         post("/api/v1/pos/orders/" + order.getOrderNo() + "/resolve-mismatch")
-                                .header("Authorization", "Bearer ops-M001")
+                                .header("Authorization", "Bearer " + opsToken())
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(body))
                 .andExpect(status().isOk())
@@ -269,7 +362,7 @@ class PosOrderControllerTest extends AbstractIntegrationTest {
                         post("/api/v1/pos/orders/"
                                         + order.getOrderNo()
                                         + "/manual-refund-resolution")
-                                .header("Authorization", "Bearer ops-M001")
+                                .header("Authorization", "Bearer " + opsToken())
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(
                                         """
@@ -336,6 +429,10 @@ class PosOrderControllerTest extends AbstractIntegrationTest {
                }
                """
                 .formatted(orderNo, storeId, terminalId, orderNo, SKU);
+    }
+
+    private String opsToken() {
+        return tokens.issueOps(MERCHANT_ID, Instant.now().plusSeconds(3600));
     }
 
     private static String orderNo() {

@@ -39,7 +39,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * order lock.
  */
 @Component
-public class OutboxSweeper {
+public class OutboxSweeper implements OutboxTaskDeliverer {
 
     /** Alert code raised when a close-order task cannot be delivered. */
     public static final String CLOSE_ORDER_EXHAUSTED = "CLOSE_ORDER_EXHAUSTED";
@@ -143,6 +143,7 @@ public class OutboxSweeper {
      * @param row outbox row to deliver
      * @return delivery outcome
      */
+    @Override
     public OutboxDeliveryOutcome deliverOnce(OutboxEventEntity row) {
         if (row == null || !PENDING.equals(row.getStatus())) {
             return OutboxDeliveryOutcome.DELIVERED;

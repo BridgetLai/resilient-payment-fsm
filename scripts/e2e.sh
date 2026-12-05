@@ -10,7 +10,7 @@ export DEMO_WEBHOOK_SECRET="${DEMO_WEBHOOK_SECRET:-dev-secret}"
 STORE="ST$(date +%s)${RANDOM}"
 TERMINAL="T01"
 SKU="SKU-1"
-POS_TOKEN="pos-${STORE}-${TERMINAL}"
+POS_TOKEN="$(scripts/token.sh pos "$STORE" "$TERMINAL")"
 RUN="$(date +%s)${RANDOM}"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
@@ -158,7 +158,8 @@ assert_status 200 "$status" "demo gateway up"
 status="$(http GET "/api/v1/orders/$ORDER1" "")"
 assert_status 401 "$status" "missing bearer token"
 
-status="$(http GET "/api/v1/orders/$ORDER1" "" -H "Authorization: Bearer pos-OTHER-T99")"
+OTHER_TOKEN="$(scripts/token.sh pos STOTHER T99)"
+status="$(http GET "/api/v1/orders/$ORDER1" "" -H "Authorization: Bearer $OTHER_TOKEN")"
 assert_status 404 "$status" "cross-store order read"
 
 status="$(http POST "/api/v1/pos/orders/$ORDER1/force-close" '{"reason":"NO_MANAGER"}' \

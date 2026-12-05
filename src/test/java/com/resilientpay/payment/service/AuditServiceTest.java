@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -26,6 +27,34 @@ class AuditServiceTest extends AbstractIntegrationTest {
     @Autowired PlatformTransactionManager transactionManager;
 
     @Autowired ObjectMapper json;
+
+    @Autowired JdbcTemplate jdbc;
+
+    @Test
+    void acceptedAuditIsWrittenToTheBusinessTransactionOutbox() {
+        // Given
+        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+
+        // When / Then
+        assertThatThrownBy(
+                        () ->
+                                tx.executeWithoutResult(
+                                        status -> {
+                                            audit.record(
+                                                    4,
+                                                    "PAY_SUCCESS",
+                                                    OrderState.PAYING,
+                                                    OrderState.PAID,
+                                                    "APPLIED",
+                                                    "cashier-7",
+                                                    Map.of("channelTxId", "tx-4"));
+                                            assertThat(outboxCount(4)).isEqualTo(1);
+                                            throw new IllegalStateException("rollback");
+                                        }))
+                .isInstanceOf(IllegalStateException.class);
+
+        assertThat(outboxCount(4)).isZero();
+    }
 
     @Test
     void rejectedAuditSurvivesOuterRollback() throws Exception {
@@ -94,6 +123,15 @@ class AuditServiceTest extends AbstractIntegrationTest {
                 .doesNotThrowAnyException();
 
         assertThat(audits.findByOrderId(3)).isEmpty();
+    }
+
+    private int outboxCount(long orderId) {
+        Integer count =
+                jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM t_audit_outbox WHERE aggregate_id = ?",
+                        Integer.class,
+                        Long.toString(orderId));
+        return count == null ? 0 : count;
     }
 
     /** Fails during Jackson serialization so the audit failure path can be exercised. */

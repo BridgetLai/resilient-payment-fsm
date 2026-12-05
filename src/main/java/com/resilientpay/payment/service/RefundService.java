@@ -121,7 +121,7 @@ public class RefundService {
         long amountMinor = refundAmount(item, qty);
 
         if (!pipeline.applyRefundCooldown(order.getId(), itemId, qty, force)) {
-            throw new IllegalStateException("Refund cooldown is active for item " + itemId);
+            throw new RefundCooldownException("Refund cooldown is active for item " + itemId);
         }
 
         String refundId = REFUND_ID_PREFIX + UUID.randomUUID();
@@ -134,9 +134,10 @@ public class RefundService {
                         actor(principal),
                         null);
         TransitionResult result = dispatch(command);
+        result.requireAccepted();
         if (result.status() != OrderState.REFUNDING) {
-            throw new IllegalStateException(
-                    "Item refund was rejected: " + result.decision().reason());
+            throw new InvalidTransitionException(
+                    "Item refund did not start: " + result.decision().reason());
         }
 
         RefundOrderEntity stored =

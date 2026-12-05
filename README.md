@@ -59,9 +59,10 @@ Then run the application against those dependencies:
 ./mvnw spring-boot:run
 ```
 
-The service starts on `http://localhost:8080`. POS callers use
-`Authorization: Bearer pos-{storeId}-{terminalId}`, operations callers use
-`Bearer ops-{merchantId}`, and internal endpoints use `X-Internal-Token`.
+The service starts on `http://localhost:8080`. POS and operations callers present an
+HMAC-SHA256-signed compact bearer token carrying their tenant binding, scopes, and expiry;
+internal endpoints use `X-Internal-Token`. Token signing is configured with
+`security.token-secret` (`TOKEN_SECRET`).
 
 ### Demo profile
 
@@ -72,14 +73,19 @@ endpoints under `/api/v1/internal/demo`:
 ./mvnw spring-boot:run -Dspring-boot.run.profiles=demo
 ```
 
-Demo tokens:
+Demo credentials:
 
 | Credential | Value |
 | --- | --- |
-| POS | `pos-S001-T01` |
+| POS | `./scripts/token.sh pos S001 T01` |
+| Ops | `./scripts/token.sh ops M001` |
 | Manager override | `demo-manager-token` |
 | Internal | `demo-internal-token` |
 | Webhook secret | `dev-secret` |
+
+Bearer tokens are compact HMAC-SHA256 tokens carrying the tenant binding, scopes, and expiry.
+`scripts/token.sh` mints demo tokens with `DEMO_TOKEN_SECRET` (default `demo-token-secret`); the
+same secret must be configured as `security.token-secret` (`TOKEN_SECRET`).
 
 Demo helpers seed the store pool, expire an order immediately, script gateway outcomes, and set
 the gateway availability mode.

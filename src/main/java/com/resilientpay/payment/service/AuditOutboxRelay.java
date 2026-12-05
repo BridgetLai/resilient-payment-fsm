@@ -200,6 +200,9 @@ public class AuditOutboxRelay {
                     ALERT_PAYLOAD_INVALID);
         }
 
+        JsonNode detailNode = root.get("detail");
+        String detailJson =
+                detailNode == null || detailNode.isNull() ? null : detailNode.toString();
         return new Payload(
                 eventId,
                 row.aggregateType(),
@@ -209,7 +212,7 @@ public class AuditOutboxRelay {
                 text(root, "toState"),
                 outcome,
                 occurredAt,
-                row.payload());
+                detailJson);
     }
 
     private boolean auditExists(String eventId) {
@@ -273,7 +276,7 @@ public class AuditOutboxRelay {
                 payload.outcome(),
                 row.actor(),
                 payload.occurredAt(),
-                payload.rawJson());
+                payload.detailJson());
     }
 
     private static String text(JsonNode root, String field) {
@@ -305,7 +308,7 @@ public class AuditOutboxRelay {
             String toState,
             String outcome,
             Instant occurredAt,
-            String rawJson) {}
+            String detailJson) {}
 
     private static final class InvalidAuditPayloadException extends RuntimeException {
 

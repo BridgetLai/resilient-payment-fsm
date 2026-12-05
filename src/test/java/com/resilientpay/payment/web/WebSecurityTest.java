@@ -11,6 +11,7 @@ import com.resilientpay.payment.service.ForbiddenException;
 import com.resilientpay.payment.service.OrderNotFoundException;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import java.time.Instant;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -41,9 +42,9 @@ import org.springframework.web.bind.annotation.RestController;
         })
 class WebSecurityTest extends AbstractIntegrationTest {
 
-    private static final String POS_TOKEN = "pos-S001-T01";
-
     @Autowired MockMvc mockMvc;
+
+    @Autowired TokenService tokens;
 
     @Test
     void missingBearerIs401WithRequestId() throws Exception {
@@ -65,7 +66,7 @@ class WebSecurityTest extends AbstractIntegrationTest {
     void validPosTokenResolvesStoreAndTerminal() throws Exception {
         mockMvc.perform(
                         get("/api/v1/test/orders/A1")
-                                .header("Authorization", "Bearer " + POS_TOKEN))
+                                .header("Authorization", "Bearer " + posToken()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.storeId").value("S001"))
                 .andExpect(jsonPath("$.terminalId").value("T01"));
@@ -75,7 +76,7 @@ class WebSecurityTest extends AbstractIntegrationTest {
     void requestBodyStoreMismatchIs403() throws Exception {
         mockMvc.perform(
                         post("/api/v1/test/pos/orders")
-                                .header("Authorization", "Bearer " + POS_TOKEN)
+                                .header("Authorization", "Bearer " + posToken())
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(
                                         """
@@ -89,7 +90,7 @@ class WebSecurityTest extends AbstractIntegrationTest {
     void forceCloseWithoutManagerOverrideIs403() throws Exception {
         mockMvc.perform(
                         post("/api/v1/test/force-close")
-                                .header("Authorization", "Bearer " + POS_TOKEN))
+                                .header("Authorization", "Bearer " + posToken()))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }
@@ -98,7 +99,7 @@ class WebSecurityTest extends AbstractIntegrationTest {
     void forceCloseWithValidManagerOverrideSucceeds() throws Exception {
         mockMvc.perform(
                         post("/api/v1/test/force-close")
-                                .header("Authorization", "Bearer " + POS_TOKEN)
+                                .header("Authorization", "Bearer " + posToken())
                                 .header("X-Manager-Override", "test-manager"))
                 .andExpect(status().isOk());
     }
@@ -106,12 +107,13 @@ class WebSecurityTest extends AbstractIntegrationTest {
     @Test
     void opsScopeIsRequiredForOpsEndpoint() throws Exception {
         mockMvc.perform(
-                        get("/api/v1/test/ops/ping").header("Authorization", "Bearer ops-M001"))
+                        get("/api/v1/test/ops/ping")
+                                .header("Authorization", "Bearer " + opsToken()))
                 .andExpect(status().isOk());
 
         mockMvc.perform(
                         get("/api/v1/test/ops/ping")
-                                .header("Authorization", "Bearer " + POS_TOKEN))
+                                .header("Authorization", "Bearer " + posToken()))
                 .andExpect(status().isForbidden());
     }
 
@@ -131,7 +133,7 @@ class WebSecurityTest extends AbstractIntegrationTest {
     void unknownJsonFieldIs400ValidationError() throws Exception {
         mockMvc.perform(
                         post("/api/v1/test/pos/orders")
-                                .header("Authorization", "Bearer " + POS_TOKEN)
+                                .header("Authorization", "Bearer " + posToken())
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(
                                         """
@@ -145,7 +147,7 @@ class WebSecurityTest extends AbstractIntegrationTest {
     void malformedJsonIs400MalformedJson() throws Exception {
         mockMvc.perform(
                         post("/api/v1/test/pos/orders")
-                                .header("Authorization", "Bearer " + POS_TOKEN)
+                                .header("Authorization", "Bearer " + posToken())
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("{"))
                 .andExpect(status().isBadRequest())
@@ -156,17 +158,36 @@ class WebSecurityTest extends AbstractIntegrationTest {
     void missingOrderIs404() throws Exception {
         mockMvc.perform(
                         get("/api/v1/test/orders/MISSING")
-                                .header("Authorization", "Bearer " + POS_TOKEN))
+                                .header("Authorization", "Bearer " + posToken()))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("NOT_FOUND"));
     }
 
     @Test
     void unexpectedFailureIs500WithoutInternalDetails() throws Exception {
-        mockMvc.perform(get("/api/v1/test/boom").header("Authorization", "Bearer " + POS_TOKEN))
+        mockMvc.perform(get("/api/v1/test/boom").header("Authorization", "Bearer " + posToken()))
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))
                 .andExpect(jsonPath("$.message").value("Unexpected failure"));
+    }
+
+    @Test
+    void expiredTokenIs401() throws Exception {
+        String expired =
+                tokens.issuePos(null, "S001", "T01", Instant.now().minusSeconds(1));
+        mockMvc.perform(
+                        get("/api/v1/test/orders/A1")
+                                .header("Authorization", "Bearer " + expired))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+    }
+
+    private String posToken() {
+        return tokens.issuePos(null, "S001", "T01", Instant.now().plusSeconds(3600));
+    }
+
+    private String opsToken() {
+        return tokens.issueOps("M001", Instant.now().plusSeconds(3600));
     }
 
     /** Minimal endpoints that exercise the shared web security layer. */

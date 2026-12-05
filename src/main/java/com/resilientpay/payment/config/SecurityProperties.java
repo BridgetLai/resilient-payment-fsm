@@ -37,6 +37,9 @@ public class SecurityProperties {
      */
     private String managerToken = "";
 
+    /** HMAC secret used to sign and verify POS and operations bearer tokens. */
+    private String tokenSecret = "";
+
     /** Token required by internal service endpoints. Blank denies every internal call. */
     private String internalToken = "";
 
@@ -79,6 +82,14 @@ public class SecurityProperties {
 
     public void setManagerToken(String managerToken) {
         this.managerToken = Objects.requireNonNull(managerToken, "managerToken must not be null");
+    }
+
+    public String getTokenSecret() {
+        return tokenSecret;
+    }
+
+    public void setTokenSecret(String tokenSecret) {
+        this.tokenSecret = Objects.requireNonNull(tokenSecret, "tokenSecret must not be null");
     }
 
     public String getInternalToken() {
