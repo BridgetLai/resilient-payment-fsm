@@ -8,6 +8,7 @@ import static com.resilientpay.payment.fsm.ActionType.ENQUEUE_CLOSE_ORDER;
 import static com.resilientpay.payment.fsm.ActionType.ENQUEUE_REFUND;
 import static com.resilientpay.payment.fsm.ActionType.ENQUEUE_STATUS_CHECK;
 import static com.resilientpay.payment.fsm.ActionType.RAISE_ALERT;
+import static com.resilientpay.payment.fsm.ActionType.RECORD_REFUND_FAILURE;
 import static com.resilientpay.payment.fsm.ActionType.RECORD_REFUND_SETTLEMENT;
 import static com.resilientpay.payment.fsm.ActionType.REFRESH_READ_CACHE;
 import static com.resilientpay.payment.fsm.ActionType.RELEASE_INVENTORY;
@@ -86,7 +87,15 @@ public final class OrderTransitionTable {
     private static final Set<ActionType> DUPLICATE_PAYMENT_ACTIONS = Set.of(RAISE_ALERT, AUDIT);
     private static final Set<ActionType> REFUND_INITIATION_ACTIONS =
             Set.of(ENQUEUE_REFUND, AUDIT);
-    private static final Set<ActionType> REFUND_SETTLEMENT_ACTIONS = Set.of(AUDIT);
+    private static final Set<ActionType> REFUND_SETTLEMENT_ACTIONS =
+            Set.of(RECORD_REFUND_SETTLEMENT, AUDIT);
+    private static final Set<ActionType> REFUND_INVARIANT_ACTIONS =
+            Set.of(RECORD_REFUND_SETTLEMENT, RAISE_ALERT, AUDIT);
+    private static final Set<ActionType> REFUND_RETRYABLE_ACTIONS =
+            Set.of(RECORD_REFUND_FAILURE, AUDIT);
+    private static final Set<ActionType> REFUND_FAILURE_MANUAL_ACTIONS =
+            Set.of(RECORD_REFUND_FAILURE, RAISE_ALERT, AUDIT);
+    private static final Set<ActionType> REFUND_RESOLUTION_ACTIONS = Set.of(AUDIT);
     private static final Set<ActionType> REFUND_MANUAL_ACTIONS = Set.of(RAISE_ALERT, AUDIT);
     private static final Set<ActionType> MANUAL_SETTLEMENT_ACTIONS =
             Set.of(RECORD_REFUND_SETTLEMENT, RAISE_ALERT, AUDIT);
@@ -133,6 +142,8 @@ public final class OrderTransitionTable {
             RefundGuards::refundCallbackMatchesSettled;
     private static final Predicate<TransitionContext> REFUND_CALLBACK_NAMES_KNOWN_REFUND =
             RefundGuards::refundCallbackNamesKnownRefund;
+    private static final Predicate<TransitionContext> REFUND_CALLBACK_NAMES_IN_FLIGHT_REFUND =
+            RefundGuards::refundCallbackNamesInFlightRefund;
     private static final Predicate<TransitionContext> OTHER_REFUND_IN_FLIGHT =
             RefundGuards::otherRefundInFlight;
     private static final Predicate<TransitionContext> NO_OTHER_REFUND_IN_FLIGHT =
@@ -300,14 +311,17 @@ public final class OrderTransitionTable {
         move(table, REFUNDING, REFUND_CALLBACK_SUCCESS,
                 REFUND_CALLBACK_MATCHES.and(NO_OTHER_REFUND_IN_FLIGHT)
                         .and(REFUND_INVARIANT_BROKEN),
-                REFUND_MANUAL_REQUIRED, ACCEPT, REFUND_MANUAL_ACTIONS, R13D_INVARIANT);
+                REFUND_MANUAL_REQUIRED, ACCEPT, REFUND_INVARIANT_ACTIONS, R13D_INVARIANT);
 
-        // Rule 13e: abnormal refunds are order-level, so only the settled amount matters.
+        // Rule 13e: abnormal refunds are order-level, so only the settled amount matters. A known
+        // abnormal refund with a partial or over settlement must reach manual handling instead of
+        // being discarded as an unknown callback.
         move(table, ABNORMAL_REFUNDING, REFUND_CALLBACK_SUCCESS,
                 REFUND_CALLBACK_MATCHES.and(ABNORMAL_SETTLEMENT_COMPLETE), FULL_REFUNDED, ACCEPT,
                 REFUND_SETTLEMENT_ACTIONS, R13E_ABNORMAL_FULL);
-        move(table, ABNORMAL_REFUNDING, REFUND_CALLBACK_SUCCESS, REFUND_CALLBACK_MATCHES,
-                REFUND_MANUAL_REQUIRED, ACCEPT, REFUND_MANUAL_ACTIONS, R13E_ABNORMAL_MISMATCH);
+        move(table, ABNORMAL_REFUNDING, REFUND_CALLBACK_SUCCESS,
+                REFUND_CALLBACK_NAMES_IN_FLIGHT_REFUND, REFUND_MANUAL_REQUIRED, ACCEPT,
+                REFUND_MANUAL_ACTIONS, R13E_ABNORMAL_MISMATCH);
 
         // An unknown refund id or a mismatched amount is stored for replay and alerted, but never
         // changes state and never produces a server error.
@@ -330,14 +344,14 @@ public final class OrderTransitionTable {
             Map<OrderState, Map<OrderEvent, List<Transition>>> table) {
         for (OrderState from : List.of(REFUNDING, ABNORMAL_REFUNDING)) {
             // Rule 14a: a retryable channel failure keeps the refund in flight.
-            same(table, from, REFUND_CALLBACK_FAILED, ALWAYS, RETRYABLE, AUDIT_ONLY,
-                    R14A_RETRYABLE);
+            same(table, from, REFUND_CALLBACK_FAILED, ALWAYS, RETRYABLE,
+                    REFUND_RETRYABLE_ACTIONS, R14A_RETRYABLE);
             // Rule 14b: a non-retryable rejection needs manual handling.
             move(table, from, REFUND_REJECTED, ALWAYS, REFUND_MANUAL_REQUIRED, ACCEPT,
-                    REFUND_MANUAL_ACTIONS, R14B_REJECTED);
+                    REFUND_FAILURE_MANUAL_ACTIONS, R14B_REJECTED);
             // Rule 14c: exhausting the retry budget also needs manual handling.
             move(table, from, REFUND_FAILED_EXHAUSTED, RETRY_EXHAUSTED, REFUND_MANUAL_REQUIRED,
-                    ACCEPT, REFUND_MANUAL_ACTIONS, R14C_EXHAUSTED);
+                    ACCEPT, REFUND_FAILURE_MANUAL_ACTIONS, R14C_EXHAUSTED);
         }
     }
 
@@ -353,9 +367,9 @@ public final class OrderTransitionTable {
                 ANOMALY_ACTIONS, R13_INVALID_CALLBACK);
         // Rule 15b: an operator confirmation closes the manual freeze.
         move(table, REFUND_MANUAL_REQUIRED, MANUAL_REFUND_RESOLVED, RESOLUTION_COMPLETED_FULL,
-                FULL_REFUNDED, ACCEPT, REFUND_SETTLEMENT_ACTIONS, R15B_FULL);
+                FULL_REFUNDED, ACCEPT, REFUND_RESOLUTION_ACTIONS, R15B_FULL);
         move(table, REFUND_MANUAL_REQUIRED, MANUAL_REFUND_RESOLVED, RESOLUTION_COMPLETED_PARTIAL,
-                PARTIAL_REFUNDED, ACCEPT, REFUND_SETTLEMENT_ACTIONS, R15B_PARTIAL);
+                PARTIAL_REFUNDED, ACCEPT, REFUND_RESOLUTION_ACTIONS, R15B_PARTIAL);
         // Rule 15c: an approved write-off keeps the state terminal for reporting.
         same(table, REFUND_MANUAL_REQUIRED, MANUAL_REFUND_RESOLVED, RESOLUTION_WRITTEN_OFF,
                 ACCEPT, AUDIT_ONLY, R15C_WRITTEN_OFF);

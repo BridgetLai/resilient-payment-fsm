@@ -87,6 +87,21 @@ public final class RefundGuards {
                         && refund.amountMinor() == context.refundAmountMinor());
     }
 
+    /**
+     * Reports whether the callback names an in-flight refund, regardless of the settled amount.
+     *
+     * <p>Order-level abnormal refunds use this guard so a partial or over settlement reaches rule
+     * 13e and is frozen for manual handling instead of being discarded as an unknown callback.
+     */
+    public static boolean refundCallbackNamesInFlightRefund(TransitionContext context) {
+        if (context.refundId() == null || context.refundAmountMinor() == null) {
+            return false;
+        }
+        return context.refunds().stream().anyMatch(refund ->
+                refund.status() == RefundStatus.IN_FLIGHT
+                        && context.refundId().equals(refund.refundId()));
+    }
+
     /** Reports whether another refund, not the callback target, is still in flight. */
     public static boolean otherRefundInFlight(TransitionContext context) {
         RefundSnapshot target = matchedInFlightRefund(context);

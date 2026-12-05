@@ -3,10 +3,12 @@ package com.resilientpay.payment.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.resilientpay.payment.domain.context.PaymentEventPayload;
+import com.resilientpay.payment.domain.context.RefundEventPayload;
 import com.resilientpay.payment.domain.context.TransitionContext;
 import com.resilientpay.payment.domain.money.AmountAllocator;
 import com.resilientpay.payment.domain.order.GatewayObservation;
 import com.resilientpay.payment.domain.order.OrderEvent;
+import com.resilientpay.payment.domain.order.OrderItemSnapshot;
 import com.resilientpay.payment.domain.order.OrderSnapshot;
 import com.resilientpay.payment.domain.order.OrderState;
 import com.resilientpay.payment.domain.refund.RefundStatus;
@@ -75,6 +77,7 @@ public class PaymentPipeline {
     private static final String OUTBOX_PENDING = "PENDING";
     private static final String REFUND_ID_PREFIX = "ABN-";
     private static final String REFUND_TYPE_ABNORMAL = "ABNORMAL";
+    private static final String REFUND_TYPE_ITEM = "ITEM";
     private static final String TASK_REFUND = "REFUND";
     private static final String TASK_STATUS_CHECK = "STATUS_CHECK";
     private static final String TASK_CLOSE_ORDER = "CLOSE_ORDER";
@@ -262,6 +265,7 @@ public class PaymentPipeline {
         Claimed claimed = claimed(command, observation);
         boolean amountMatch = amountMatches(snapshot, claimed);
         boolean timeoutElapsed = !now.isBefore(snapshot.paymentTimeoutAt());
+        RefundCommand refund = command.refund();
         TransitionContext context =
                 new TransitionContext(
                         snapshot,
@@ -278,11 +282,11 @@ public class PaymentPipeline {
                         command.approvalValid(),
                         0,
                         MAX_RETRY_COUNT,
-                        null,
-                        null,
-                        null,
-                        null,
-                        null,
+                        refund == null ? null : refund.qty(),
+                        refund == null ? null : refund.effectiveAmountMinor(),
+                        refund == null ? null : refund.itemId(),
+                        refund == null ? null : refund.effectiveRefundId(),
+                        refund == null ? null : refund.resolution(),
                         now);
         return new Evaluation(context, claimed);
     }
@@ -303,6 +307,12 @@ public class PaymentPipeline {
             merchantId = payload.merchantId();
             orderNo = payload.orderNo();
             channelTxId = payload.channelTxId();
+        }
+        RefundEventPayload refundPayload =
+                command.refund() == null ? null : command.refund().callback();
+        if (refundPayload != null) {
+            merchantId = refundPayload.merchantId();
+            orderNo = refundPayload.orderNo();
         }
         if (observation != null) {
             if (paidAmountMinor == null) {
@@ -444,9 +454,10 @@ public class PaymentPipeline {
                 }
                 case ENQUEUE_REFUND -> {
                     Map<String, Object> refundDetail =
-                            enqueueRefund(snapshot, decision, claimed, detail);
-                    enqueueOutbox(
-                            TASK_REFUND, snapshot, command, decision, refundDetail);
+                            command.event() == OrderEvent.APPLY_ITEM_REFUND
+                                    ? initiateItemRefund(snapshot, command, detail)
+                                    : enqueueRefund(snapshot, decision, claimed, detail);
+                    enqueueOutbox(TASK_REFUND, snapshot, command, decision, refundDetail);
                 }
                 case ENQUEUE_STATUS_CHECK ->
                         enqueueOutbox(
@@ -467,9 +478,8 @@ public class PaymentPipeline {
                 case REFRESH_READ_CACHE -> {
                     // Task 16/19: refresh cache:order:{orderNo} after commit.
                 }
-                case RECORD_REFUND_SETTLEMENT -> {
-                    // Task 18: persist a refund settlement received during manual handling.
-                }
+                case RECORD_REFUND_SETTLEMENT -> recordRefundSettlement(command, detail);
+                case RECORD_REFUND_FAILURE -> recordRefundFailure(command, detail);
             }
         }
     }
@@ -554,6 +564,113 @@ public class PaymentPipeline {
     }
 
     /**
+     * Creates the refund aggregate for an item refund and deducts the item's refundable quantity
+     * and amount. The FSM guard has already checked the requested quantity and money against the
+     * snapshot; the CAS here closes the race with any concurrent mutation.
+     */
+    private Map<String, Object> initiateItemRefund(
+            OrderSnapshot snapshot, TriggerCommand command, Map<String, Object> detail) {
+        RefundCommand refundCommand = command.refund();
+        if (refundCommand == null
+                || refundCommand.itemId() == null
+                || refundCommand.qty() == null
+                || refundCommand.effectiveAmountMinor() == null
+                || refundCommand.effectiveRefundId() == null) {
+            throw new IllegalArgumentException("Item refund command is incomplete");
+        }
+        long itemId = refundCommand.itemId();
+        int qty = refundCommand.qty();
+        long amountMinor = refundCommand.effectiveAmountMinor();
+        OrderItemSnapshot item =
+                snapshot.items().stream()
+                        .filter(candidate -> candidate.id() == itemId)
+                        .findFirst()
+                        .orElseThrow(
+                                () -> new IllegalArgumentException("Unknown order item: " + itemId));
+
+        if (orderItems.casRefund(itemId, qty, amountMinor, item.version()) != 1) {
+            throw new RetryablePipelineException(
+                    "Refund deduction conflicted for order "
+                            + snapshot.orderNo()
+                            + " item "
+                            + itemId);
+        }
+
+        RefundOrderEntity refund = new RefundOrderEntity();
+        refund.setRefundId(refundCommand.effectiveRefundId());
+        refund.setOrder(entityManager.getReference(OrderEntity.class, snapshot.id()));
+        refund.setItem(entityManager.getReference(OrderItemEntity.class, itemId));
+        refund.setAmountMinor(amountMinor);
+        refund.setRefundedQty(qty);
+        refund.setStatus(RefundStatus.IN_FLIGHT);
+        refunds.saveAndFlush(refund);
+
+        Map<String, Object> fields = new LinkedHashMap<>();
+        fields.put("refundId", refund.getRefundId());
+        fields.put("refundType", REFUND_TYPE_ITEM);
+        fields.put("refundAmountMinor", refund.getAmountMinor());
+        fields.put("refundItemId", itemId);
+        fields.put("refundedQty", qty);
+        detail.putAll(fields);
+        return fields;
+    }
+
+    /** Marks the callback's refund as settled; the FSM already decided the order target. */
+    private void recordRefundSettlement(TriggerCommand command, Map<String, Object> detail) {
+        RefundCommand refundCommand = command.refund();
+        if (refundCommand == null) {
+            return;
+        }
+        String refundId = refundCommand.effectiveRefundId();
+        Long settledAmountMinor = refundCommand.effectiveAmountMinor();
+        if (refundId == null || settledAmountMinor == null) {
+            return;
+        }
+        RefundOrderEntity refund = refunds.findByRefundId(refundId).orElse(null);
+        if (refund == null) {
+            alerts.raise("REFUND_SETTLEMENT_UNKNOWN", detail);
+            return;
+        }
+        refund.setStatus(RefundStatus.REFUND_SUCCESS);
+        refund.setSettledAmountMinor(settledAmountMinor);
+        refund.setFailureCode(null);
+        refunds.saveAndFlush(refund);
+        detail.put("refundId", refundId);
+        detail.put("refundSettledAmountMinor", settledAmountMinor);
+        detail.put("refundStatus", RefundStatus.REFUND_SUCCESS.name());
+    }
+
+    /**
+     * Records the gateway failure code. A retryable failure leaves the refund in flight; a
+     * non-retryable rejection or retry exhaustion marks the refund rejected.
+     */
+    private void recordRefundFailure(TriggerCommand command, Map<String, Object> detail) {
+        RefundCommand refundCommand = command.refund();
+        if (refundCommand == null) {
+            return;
+        }
+        String refundId = refundCommand.effectiveRefundId();
+        if (refundId == null) {
+            return;
+        }
+        RefundOrderEntity refund = refunds.findByRefundId(refundId).orElse(null);
+        if (refund == null) {
+            alerts.raise("REFUND_FAILURE_UNKNOWN", detail);
+            return;
+        }
+        String failureCode = refundCommand.failureCode();
+        refund.setFailureCode(failureCode);
+        if (command.event() == OrderEvent.REFUND_REJECTED
+                || command.event() == OrderEvent.REFUND_FAILED_EXHAUSTED) {
+            refund.setStatus(RefundStatus.REFUND_REJECTED);
+        }
+        refunds.saveAndFlush(refund);
+        detail.put("refundId", refundId);
+        detail.put("failureCode", failureCode);
+        detail.put("refundStatus", refund.getStatus().name());
+    }
+
+    /**
      * Allocates the actual paid amount across the order items pro-rata.
      *
      * <p>Weights are item totals (unit price times quantity), so discounts and price adjustments
@@ -616,6 +733,27 @@ public class PaymentPipeline {
         }
         if (claimed.channelTxId() != null) {
             detail.put("channelTxId", claimed.channelTxId());
+        }
+        RefundCommand refund = command.refund();
+        if (refund != null) {
+            if (refund.effectiveRefundId() != null) {
+                detail.put("refundId", refund.effectiveRefundId());
+            }
+            if (refund.effectiveAmountMinor() != null) {
+                detail.put("refundAmountMinor", refund.effectiveAmountMinor());
+            }
+            if (refund.qty() != null) {
+                detail.put("applyQty", refund.qty());
+            }
+            if (refund.itemId() != null) {
+                detail.put("refundItemId", refund.itemId());
+            }
+            if (refund.resolution() != null) {
+                detail.put("manualResolutionOutcome", refund.resolution().name());
+            }
+            if (refund.failureCode() != null) {
+                detail.put("failureCode", refund.failureCode());
+            }
         }
         return detail;
     }
@@ -724,6 +862,7 @@ public class PaymentPipeline {
  * @param approvalValid whether the required risk or operations approval is recorded
  * @param actor principal or subsystem that triggered the event
  * @param reason operator-supplied reason, or {@code null} when the trigger is automatic
+ * @param refund refund-specific fields, or {@code null} for non-refund events
  */
 record TriggerCommand(
         OrderEvent event,
@@ -733,13 +872,35 @@ record TriggerCommand(
         boolean managerOverrideValid,
         boolean approvalValid,
         String actor,
-        String reason) {
+        String reason,
+        RefundCommand refund) {
 
     TriggerCommand {
         Objects.requireNonNull(event, "event");
         if (orderNo == null || orderNo.isBlank()) {
             throw new IllegalArgumentException("orderNo must not be blank");
         }
+    }
+
+    TriggerCommand(
+            OrderEvent event,
+            String orderNo,
+            GatewayObservation observation,
+            PaymentEventPayload payload,
+            boolean managerOverrideValid,
+            boolean approvalValid,
+            String actor,
+            String reason) {
+        this(
+                event,
+                orderNo,
+                observation,
+                payload,
+                managerOverrideValid,
+                approvalValid,
+                actor,
+                reason,
+                null);
     }
 
     TriggerCommand(
@@ -758,6 +919,29 @@ record TriggerCommand(
                 managerOverrideValid,
                 approvalValid,
                 actor,
+                null,
                 null);
+    }
+
+    /**
+     * Builds a trigger for a refund event.
+     *
+     * @param event refund-related order event
+     * @param orderNo merchant order number
+     * @param refund refund-specific fields
+     * @param approvalValid whether a required approval is recorded
+     * @param actor principal or subsystem that triggered the event
+     * @param reason operator-supplied reason, or {@code null}
+     * @return trigger carrying the refund fields
+     */
+    static TriggerCommand forRefund(
+            OrderEvent event,
+            String orderNo,
+            RefundCommand refund,
+            boolean approvalValid,
+            String actor,
+            String reason) {
+        return new TriggerCommand(
+                event, orderNo, null, null, false, approvalValid, actor, reason, refund);
     }
 }

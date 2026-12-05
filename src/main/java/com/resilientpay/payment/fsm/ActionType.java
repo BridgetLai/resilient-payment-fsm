@@ -17,6 +17,8 @@ public enum ActionType {
     ENQUEUE_REFUND,
     /** Record a refund settlement received while manual handling is frozen. */
     RECORD_REFUND_SETTLEMENT,
+    /** Record a gateway refund failure code and, when terminal, mark the refund rejected. */
+    RECORD_REFUND_FAILURE,
     /** Enqueue an outbox gateway status-check task. */
     ENQUEUE_STATUS_CHECK,
     /** Enqueue the asynchronous system cleanup close of the gateway order. */
