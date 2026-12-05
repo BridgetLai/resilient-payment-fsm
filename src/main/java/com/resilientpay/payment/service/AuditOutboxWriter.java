@@ -10,9 +10,13 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * Writes the durable audit intent for an accepted business decision.
@@ -24,15 +28,22 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class AuditOutboxWriter {
 
+    private static final Logger log = LoggerFactory.getLogger(AuditOutboxWriter.class);
     private static final int SCHEMA_VERSION = 1;
 
     private final JdbcTemplate jdbc;
     private final ObjectMapper objectMapper;
+    private final AuditOutboxRelay relay;
     private final Clock clock;
 
-    public AuditOutboxWriter(JdbcTemplate jdbc, ObjectMapper objectMapper, Clock clock) {
+    public AuditOutboxWriter(
+            JdbcTemplate jdbc,
+            ObjectMapper objectMapper,
+            AuditOutboxRelay relay,
+            Clock clock) {
         this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
         this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper");
+        this.relay = Objects.requireNonNull(relay, "relay");
         this.clock = Objects.requireNonNull(clock, "clock");
     }
 
@@ -70,7 +81,38 @@ public class AuditOutboxWriter {
                 event.actor(),
                 payload,
                 utcTimestamp(clock.instant()));
+        registerAfterCommitRelay(eventId);
         return eventId;
+    }
+
+    /**
+     * Schedules the relay for the row just written in the caller's transaction.
+     *
+     * <p>A rollback skips materialisation; the scheduled sweeper handles a crash after commit.
+     */
+    private void registerAfterCommitRelay(String eventId) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            return;
+        }
+        Long outboxId =
+                jdbc.queryForObject(
+                        "SELECT id FROM t_audit_outbox WHERE event_id = ?",
+                        Long.class,
+                        eventId);
+        if (outboxId == null) {
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(
+                new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        try {
+                            relay.relayOne(outboxId);
+                        } catch (RuntimeException ex) {
+                            log.warn("After-commit audit relay failed for row {}", outboxId, ex);
+                        }
+                    }
+                });
     }
 
     private Map<String, Object> envelope(String eventId, AuditEvent event) {

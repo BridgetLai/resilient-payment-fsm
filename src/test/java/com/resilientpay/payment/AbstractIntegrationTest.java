@@ -43,5 +43,7 @@ public abstract class AbstractIntegrationTest {
         registry.add("spring.datasource.password", MYSQL::getPassword);
         registry.add("spring.data.redis.host", REDIS::getHost);
         registry.add("spring.data.redis.port", () -> REDIS.getMappedPort(REDIS_PORT));
+        // Background audit sweeps would race tests that seed and relay rows deterministically.
+        registry.add("audit.outbox.sweep-enabled", () -> "false");
     }
 }

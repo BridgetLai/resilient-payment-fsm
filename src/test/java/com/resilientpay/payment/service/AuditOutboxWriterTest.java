@@ -50,18 +50,27 @@ class AuditOutboxWriterTest extends AbstractIntegrationTest {
                         Map.of("decisionKind", "APPLIED", "channelTxId", "tx-1"));
 
         // When
-        String eventId = writer.recordAccepted(event);
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        AtomicReference<Map<String, Object>> rowRef = new AtomicReference<>();
+        String eventId =
+                transaction.execute(
+                        status -> {
+                            String id = writer.recordAccepted(event);
+                            rowRef.set(
+                                    jdbc.queryForMap(
+                                            """
+                                            SELECT event_id, aggregate_type, aggregate_id,
+                                                   event_type, actor, payload, status,
+                                                   retry_count
+                                              FROM t_audit_outbox
+                                             WHERE event_id = ?
+                                            """,
+                                            id));
+                            return id;
+                        });
 
         // Then
-        Map<String, Object> row =
-                jdbc.queryForMap(
-                        """
-                        SELECT event_id, aggregate_type, aggregate_id, event_type, actor,
-                               payload, status, retry_count
-                          FROM t_audit_outbox
-                         WHERE event_id = ?
-                        """,
-                        eventId);
+        Map<String, Object> row = rowRef.get();
         assertThat(row.get("event_id")).isEqualTo(eventId);
         assertThat(row.get("aggregate_type")).isEqualTo("ORDER");
         assertThat(row.get("aggregate_id")).isEqualTo("1001");
@@ -79,6 +88,40 @@ class AuditOutboxWriterTest extends AbstractIntegrationTest {
                 .isEqualTo(LocalDateTime.ofInstant(NOW.minusSeconds(1), ZoneOffset.UTC));
         assertThat(nextRetryAt(eventId))
                 .isEqualTo(LocalDateTime.ofInstant(NOW, ZoneOffset.UTC));
+    }
+
+    @Test
+    void acceptedEventRelaysAfterCommit() {
+        // Given
+        AuditEvent event =
+                new AuditEvent(
+                        "ORDER",
+                        "2002",
+                        "PAY_SUCCESS",
+                        "PAYING",
+                        "PAID",
+                        "APPLIED",
+                        "SYSTEM:webhook",
+                        NOW.minusSeconds(1),
+                        Map.of("decisionKind", "APPLIED"));
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+
+        // When
+        String eventId = transaction.execute(status -> writer.recordAccepted(event));
+
+        // Then
+        assertThat(
+                        jdbc.queryForObject(
+                                "SELECT status FROM t_audit_outbox WHERE event_id = ?",
+                                String.class,
+                                eventId))
+                .isEqualTo("SENT");
+        assertThat(
+                        jdbc.queryForObject(
+                                "SELECT COUNT(*) FROM t_audit_log WHERE event_id = ?",
+                                Integer.class,
+                                eventId))
+                .isEqualTo(1);
     }
 
     @Test
