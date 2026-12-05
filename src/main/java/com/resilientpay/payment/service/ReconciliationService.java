@@ -42,6 +42,33 @@ public class ReconciliationService {
      * @return resulting order state and FSM decision
      * @throws OrderNotFoundException when the order does not exist
      */
+    /**
+     * Applies rule 16f after the status-check outbox task exhausts its retry budget.
+     *
+     * <p>The observation is forced to unreachable so no further gateway call is made: the FSM
+     * expires a stale {@code PAYING} order with reconciliation set, and keeps a terminal order in
+     * place with reconciliation set.
+     *
+     * @param orderNo merchant order number
+     * @return resulting order state and decision
+     * @throws OrderNotFoundException when the order does not exist
+     */
+    public TransitionResult statusCheckExhausted(String orderNo) {
+        orders.findByOrderNo(orderNo).orElseThrow(() -> new OrderNotFoundException(orderNo));
+        return pipeline.handle(
+                new TriggerCommand(
+                        OrderEvent.STATUS_CHECK,
+                        orderNo,
+                        PaymentPipeline.toDomain(
+                                GatewayPaymentObservation.unreachable(orderNo)),
+                        null,
+                        false,
+                        false,
+                        "scheduler",
+                        null,
+                        PaymentPipeline.MAX_RETRY_COUNT));
+    }
+
     public TransitionResult statusCheck(String orderNo) {
         OrderEntity order =
                 orders.findByOrderNo(orderNo)
