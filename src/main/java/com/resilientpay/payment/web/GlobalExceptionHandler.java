@@ -10,6 +10,8 @@ import com.resilientpay.payment.service.InvalidOrderException;
 import com.resilientpay.payment.service.OrderCreationInProgressException;
 import com.resilientpay.payment.service.OrderNotFoundException;
 import com.resilientpay.payment.service.OverRefundException;
+import com.resilientpay.payment.security.ReplayRejectedException;
+import com.resilientpay.payment.security.SignatureVerificationException;
 import com.resilientpay.payment.service.PaymentPipeline;
 import com.resilientpay.payment.service.UnauthorizedException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -26,6 +28,8 @@ import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.NoHandlerFoundException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
  * Maps application exceptions to the documented HTTP error envelope.
@@ -43,9 +47,26 @@ public class GlobalExceptionHandler {
         return error(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", ex.getMessage(), null, request);
     }
 
+    @ExceptionHandler(SignatureVerificationException.class)
+    ResponseEntity<ApiError> signatureInvalid(
+            SignatureVerificationException ex, HttpServletRequest request) {
+        return error(HttpStatus.UNAUTHORIZED, "SIGNATURE_INVALID", ex.getMessage(), null, request);
+    }
+
+    @ExceptionHandler(ReplayRejectedException.class)
+    ResponseEntity<ApiError> replayRejected(
+            ReplayRejectedException ex, HttpServletRequest request) {
+        return error(HttpStatus.UNAUTHORIZED, "REPLAY_REJECTED", ex.getMessage(), null, request);
+    }
+
     @ExceptionHandler(ForbiddenException.class)
     ResponseEntity<ApiError> forbidden(ForbiddenException ex, HttpServletRequest request) {
         return error(HttpStatus.FORBIDDEN, "FORBIDDEN", ex.getMessage(), null, request);
+    }
+
+    @ExceptionHandler({NoHandlerFoundException.class, NoResourceFoundException.class})
+    ResponseEntity<ApiError> noHandler(Exception ex, HttpServletRequest request) {
+        return error(HttpStatus.NOT_FOUND, "NOT_FOUND", "Resource not found", null, request);
     }
 
     @ExceptionHandler(OrderNotFoundException.class)
@@ -118,6 +139,12 @@ public class GlobalExceptionHandler {
                 "Request validation failed",
                 Map.of("fields", fields),
                 request);
+    }
+
+    @ExceptionHandler(MalformedJsonException.class)
+    ResponseEntity<ApiError> malformedJson(
+            MalformedJsonException ex, HttpServletRequest request) {
+        return error(HttpStatus.BAD_REQUEST, "MALFORMED_JSON", "Malformed JSON body", null, request);
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)

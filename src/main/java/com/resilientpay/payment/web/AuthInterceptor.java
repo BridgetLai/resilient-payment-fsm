@@ -41,13 +41,23 @@ public class AuthInterceptor implements HandlerInterceptor {
             return true;
         }
         if (path.startsWith(INTERNAL_PREFIX)) {
-            if (!tokens.validateInternal(request.getHeader(INTERNAL_TOKEN_HEADER))) {
-                throw new UnauthorizedException("A valid internal token is required");
+            if (tokens.validateInternal(request.getHeader(INTERNAL_TOKEN_HEADER))) {
+                request.setAttribute(
+                        PRINCIPAL_ATTRIBUTE,
+                        new AuthPrincipal(
+                                null, null, null, TokenService.INTERNAL_SCOPES, false));
+                return true;
             }
-            request.setAttribute(
-                    PRINCIPAL_ATTRIBUTE,
-                    new AuthPrincipal(null, null, null, TokenService.INTERNAL_SCOPES, false));
-            return true;
+            String internalAuthorization = request.getHeader("Authorization");
+            if (internalAuthorization != null
+                    && internalAuthorization.startsWith(BEARER_PREFIX)) {
+                AuthPrincipal ops =
+                        tokens.parseOps(
+                                internalAuthorization.substring(BEARER_PREFIX.length()).trim());
+                request.setAttribute(PRINCIPAL_ATTRIBUTE, ops);
+                return true;
+            }
+            throw new UnauthorizedException("A valid internal token is required");
         }
 
         String authorization = request.getHeader("Authorization");
