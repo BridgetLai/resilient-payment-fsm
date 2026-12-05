@@ -4,16 +4,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.resilientpay.payment.AbstractIntegrationTest;
 import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
@@ -27,11 +30,15 @@ import org.springframework.jdbc.core.JdbcTemplate;
 class AuditOutboxRelayTest extends AbstractIntegrationTest {
 
     private static final Instant OCCURRED_AT = Instant.parse("2026-12-04T10:15:30.123Z");
+    private static final Instant CLOCK_INSTANT = Instant.parse("2026-12-05T00:00:00Z");
     private static final String EVENT_TYPE = "PAY_SUCCESS";
     private static final String ALERT_PAYLOAD_INVALID = "AUDIT_PAYLOAD_INVALID";
     private static final String ALERT_EVENT_ID_MISMATCH = "AUDIT_EVENT_ID_MISMATCH";
+    private static final String ALERT_DEAD_LETTER = "AUDIT_OUTBOX_DEAD_LETTER";
 
     @Autowired AuditOutboxRelay relay;
+
+    @Autowired FlakyAuditLogWriter auditWriter;
 
     @Autowired JdbcTemplate jdbc;
 
@@ -266,13 +273,80 @@ class AuditOutboxRelayTest extends AbstractIntegrationTest {
         assertThat(row.get("to_state")).isNull();
     }
 
+    @Test
+    void transientFailureSchedulesRetryAndKeepsTheRowPending() {
+        // Given
+        long outboxId = insertPendingWithRetryCount("evt-r1", 0);
+        auditWriter.failNext(new DataAccessResourceFailureException("db down"));
+
+        // When
+        AuditRelayOutcome outcome = relay.relayOne(outboxId);
+
+        // Then
+        assertThat(outcome).isEqualTo(AuditRelayOutcome.RETRY_SCHEDULED);
+        assertThat(outboxStatus(outboxId)).isEqualTo("PENDING");
+        assertThat(outboxRetryCount(outboxId)).isEqualTo(1);
+        assertThat(outboxLastError(outboxId)).contains("db down");
+        assertThat(nextRetryAt(outboxId))
+                .isEqualTo(
+                        LocalDateTime.ofInstant(
+                                CLOCK_INSTANT.plusSeconds(10), ZoneOffset.UTC));
+        assertThat(auditCount("evt-r1")).isZero();
+    }
+
+    @Test
+    void retryBackoffGrowsWithTheRetryCount() {
+        // Given
+        long outboxId = insertPendingWithRetryCount("evt-r3", 2);
+        auditWriter.failNext(new DataAccessResourceFailureException("db down"));
+
+        // When
+        AuditRelayOutcome outcome = relay.relayOne(outboxId);
+
+        // Then
+        assertThat(outcome).isEqualTo(AuditRelayOutcome.RETRY_SCHEDULED);
+        assertThat(outboxRetryCount(outboxId)).isEqualTo(3);
+        assertThat(nextRetryAt(outboxId))
+                .isEqualTo(
+                        LocalDateTime.ofInstant(
+                                CLOCK_INSTANT.plusSeconds(40), ZoneOffset.UTC));
+    }
+
+    @Test
+    void exhaustedRetriesMoveTheRowToDeadLetter() {
+        // Given
+        long outboxId = insertPendingWithRetryCount("evt-r6", 6);
+        auditWriter.failNext(new DataAccessResourceFailureException("db down"));
+
+        // When
+        AuditRelayOutcome outcome = relay.relayOne(outboxId);
+
+        // Then
+        assertThat(outcome).isEqualTo(AuditRelayOutcome.DEAD_LETTER);
+        assertThat(outboxStatus(outboxId)).isEqualTo("DEAD_LETTER");
+        assertThat(outboxLastError(outboxId)).isNotBlank();
+        assertThat(auditCount("evt-r6")).isZero();
+        assertThat(alerts.contains(ALERT_DEAD_LETTER)).isTrue();
+    }
+
     private long insertPending(
             String eventId,
             String aggregateType,
             String aggregateId,
             String actor,
             String payload) {
-        return insertOutbox(eventId, aggregateType, aggregateId, actor, payload, "PENDING");
+        return insertOutbox(eventId, aggregateType, aggregateId, actor, payload, "PENDING", 0);
+    }
+
+    private long insertPendingWithRetryCount(String eventId, int retryCount) {
+        return insertOutbox(
+                eventId,
+                "ORDER",
+                "1001",
+                "SYSTEM:webhook",
+                payload(eventId, "ORDER", "1001"),
+                "PENDING",
+                retryCount);
     }
 
     private long insertOutbox(
@@ -282,12 +356,23 @@ class AuditOutboxRelayTest extends AbstractIntegrationTest {
             String actor,
             String payload,
             String status) {
+        return insertOutbox(eventId, aggregateType, aggregateId, actor, payload, status, 0);
+    }
+
+    private long insertOutbox(
+            String eventId,
+            String aggregateType,
+            String aggregateId,
+            String actor,
+            String payload,
+            String status,
+            int retryCount) {
         jdbc.update(
                 """
                 INSERT INTO t_audit_outbox
                     (event_id, aggregate_type, aggregate_id, event_type, occurred_at, actor,
                      payload, status, retry_count, next_retry_at, version)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
                 """,
                 eventId,
                 aggregateType,
@@ -297,6 +382,7 @@ class AuditOutboxRelayTest extends AbstractIntegrationTest {
                 actor,
                 payload,
                 status,
+                retryCount,
                 Timestamp.from(Instant.now()));
         return jdbc.queryForObject(
                 "SELECT id FROM t_audit_outbox WHERE event_id = ?", Long.class, eventId);
@@ -315,6 +401,13 @@ class AuditOutboxRelayTest extends AbstractIntegrationTest {
     private String outboxLastError(long id) {
         return jdbc.queryForObject(
                 "SELECT last_error FROM t_audit_outbox WHERE id = ?", String.class, id);
+    }
+
+    private LocalDateTime nextRetryAt(long id) {
+        return jdbc.queryForObject(
+                "SELECT next_retry_at FROM t_audit_outbox WHERE id = ?",
+                LocalDateTime.class,
+                id);
     }
 
     private int auditCount(String eventId) {
@@ -348,14 +441,49 @@ class AuditOutboxRelayTest extends AbstractIntegrationTest {
                 .formatted(eventId, aggregateType, aggregateId);
     }
 
-    /** Replaces the production alert sink with the shared capture used by service tests. */
     @TestConfiguration
-    static class AlertCaptureConfiguration {
+    static class AuditRelayTestConfiguration {
 
         @Bean
         @Primary
         TestAlertSink testAlertSink() {
             return new TestAlertSink();
+        }
+
+        @Bean
+        @Primary
+        FlakyAuditLogWriter flakyAuditLogWriter(JdbcAuditLogWriter delegate) {
+            return new FlakyAuditLogWriter(delegate);
+        }
+
+        @Bean
+        @Primary
+        Clock fixedClock() {
+            return Clock.fixed(CLOCK_INSTANT, ZoneOffset.UTC);
+        }
+    }
+
+    /** Delegates to the production writer unless the test armed one transient failure. */
+    static final class FlakyAuditLogWriter implements AuditLogWriter {
+
+        private final AuditLogWriter delegate;
+        private final AtomicReference<RuntimeException> nextFailure = new AtomicReference<>();
+
+        FlakyAuditLogWriter(AuditLogWriter delegate) {
+            this.delegate = delegate;
+        }
+
+        void failNext(RuntimeException failure) {
+            nextFailure.set(failure);
+        }
+
+        @Override
+        public void insert(AuditRecord record) {
+            RuntimeException failure = nextFailure.getAndSet(null);
+            if (failure != null) {
+                throw failure;
+            }
+            delegate.insert(record);
         }
     }
 }

@@ -3,19 +3,18 @@ package com.resilientpay.payment.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.sql.Timestamp;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Materialises one pending audit outbox row into {@code t_audit_log}.
@@ -23,7 +22,8 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>The relay is idempotent on {@code event_id}: a duplicate delivery or a pre-existing audit row
  * marks the outbox row sent without inserting a second audit row. A malformed payload, a payload
  * that does not match its outbox row, or an invalid aggregate is a dead letter with a P1 alert; it
- * must not be retried forever.
+ * must not be retried forever. A transient write failure increments the retry count and schedules
+ * an exponential backoff; exhaustion is a dead letter.
  *
  * <p>The payload is the self-contained audit envelope documented in
  * {@code docs/superpowers/specs/2026-12-04-audit-log-design.md}. The outbox row's aggregate and
@@ -35,19 +35,36 @@ public class AuditOutboxRelay {
 
     static final String ALERT_PAYLOAD_INVALID = "AUDIT_PAYLOAD_INVALID";
     static final String ALERT_EVENT_ID_MISMATCH = "AUDIT_EVENT_ID_MISMATCH";
+    static final String ALERT_DEAD_LETTER = "AUDIT_OUTBOX_DEAD_LETTER";
 
     private static final String STATUS_PENDING = "PENDING";
     private static final String STATUS_SENT = "SENT";
+    private static final int MAX_RETRY_COUNT = 6;
+    private static final Duration BASE_BACKOFF = Duration.ofSeconds(10);
+    private static final Duration MAX_BACKOFF = Duration.ofMinutes(10);
 
     private final JdbcTemplate jdbc;
     private final ObjectMapper objectMapper;
-    private final AlertSink alerts;
+    private final AuditLogWriter auditLogWriter;
+    private final AuditOutboxFailureHandler failureHandler;
+    private final Clock clock;
+    private final TransactionTemplate transactions;
 
     public AuditOutboxRelay(
-            JdbcTemplate jdbc, ObjectMapper objectMapper, AlertSink alerts) {
+            JdbcTemplate jdbc,
+            ObjectMapper objectMapper,
+            AuditLogWriter auditLogWriter,
+            AuditOutboxFailureHandler failureHandler,
+            Clock clock,
+            PlatformTransactionManager transactionManager) {
         this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
         this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper");
-        this.alerts = Objects.requireNonNull(alerts, "alerts");
+        this.auditLogWriter = Objects.requireNonNull(auditLogWriter, "auditLogWriter");
+        this.failureHandler = Objects.requireNonNull(failureHandler, "failureHandler");
+        this.clock = Objects.requireNonNull(clock, "clock");
+        this.transactions =
+                new TransactionTemplate(
+                        Objects.requireNonNull(transactionManager, "transactionManager"));
     }
 
     /**
@@ -56,7 +73,6 @@ public class AuditOutboxRelay {
      * @param outboxId audit outbox row identifier
      * @return outcome of this attempt
      */
-    @Transactional
     public AuditRelayOutcome relayOne(long outboxId) {
         OutboxRow row = find(outboxId);
         if (row == null) {
@@ -73,24 +89,35 @@ public class AuditOutboxRelay {
         try {
             payload = parse(row);
         } catch (InvalidAuditPayloadException invalid) {
-            return deadLetter(row, invalid.getMessage(), invalid.alertCode());
+            failureHandler.deadLetter(
+                    row.id(), row.eventId(), invalid.getMessage(), invalid.alertCode());
+            return AuditRelayOutcome.DEAD_LETTER;
         }
 
         if (auditExists(payload.eventId())) {
-            markSent(row.id());
+            markSent(outboxId);
             return AuditRelayOutcome.ALREADY_SENT;
         }
 
         try {
-            insertAudit(row, payload);
-        } catch (DuplicateKeyException duplicate) {
-            // A concurrent relay won the event_id unique key; the audit row is already there.
-            markSent(row.id());
-            return AuditRelayOutcome.ALREADY_SENT;
+            AuditRelayOutcome outcome =
+                    transactions.execute(
+                            status -> {
+                                try {
+                                    auditLogWriter.insert(toRecord(row, payload));
+                                    markSent(outboxId);
+                                    return AuditRelayOutcome.SENT;
+                                } catch (DuplicateKeyException duplicate) {
+                                    // A concurrent relay won the event_id unique key; the audit
+                                    // row is already there.
+                                    markSent(outboxId);
+                                    return AuditRelayOutcome.ALREADY_SENT;
+                                }
+                            });
+            return Objects.requireNonNull(outcome, "transaction result");
+        } catch (DataAccessException failure) {
+            return scheduleRetryOrDeadLetter(row, failure);
         }
-
-        markSent(row.id());
-        return AuditRelayOutcome.SENT;
     }
 
     private OutboxRow find(long outboxId) {
@@ -98,7 +125,7 @@ public class AuditOutboxRelay {
                 jdbc.query(
                         """
                         SELECT id, event_id, aggregate_type, aggregate_id, event_type, actor,
-                               payload, status
+                               payload, status, retry_count
                           FROM t_audit_outbox
                          WHERE id = ?
                         """,
@@ -111,7 +138,8 @@ public class AuditOutboxRelay {
                                         rs.getString("event_type"),
                                         rs.getString("actor"),
                                         rs.getString("payload"),
-                                        rs.getString("status")),
+                                        rs.getString("status"),
+                                        rs.getInt("retry_count")),
                         outboxId);
         return rows.isEmpty() ? null : rows.get(0);
     }
@@ -188,27 +216,6 @@ public class AuditOutboxRelay {
         return count != null && count > 0;
     }
 
-    private void insertAudit(OutboxRow row, Payload payload) {
-        jdbc.update(
-                """
-                INSERT INTO t_audit_log
-                    (event_id, aggregate_type, aggregate_id, `event`, from_state, to_state,
-                     outcome, actor, occurred_at, detail, version)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
-                """,
-                payload.eventId(),
-                payload.aggregateType(),
-                payload.aggregateId(),
-                payload.eventType(),
-                payload.fromState(),
-                payload.toState(),
-                payload.outcome(),
-                row.actor(),
-                Timestamp.valueOf(
-                        LocalDateTime.ofInstant(payload.occurredAt(), ZoneOffset.UTC)),
-                payload.rawJson());
-    }
-
     private void markSent(long outboxId) {
         jdbc.update(
                 """
@@ -222,25 +229,46 @@ public class AuditOutboxRelay {
                 outboxId);
     }
 
-    private AuditRelayOutcome deadLetter(OutboxRow row, String error, String alertCode) {
-        jdbc.update(
-                """
-                UPDATE t_audit_outbox
-                   SET status = 'DEAD_LETTER',
-                       last_error = ?,
-                       version = version + 1
-                 WHERE id = ?
-                   AND status = 'PENDING'
-                """,
-                error,
-                row.id());
+    private AuditRelayOutcome scheduleRetryOrDeadLetter(
+            OutboxRow row, DataAccessException failure) {
+        String error = errorMessage(failure);
+        int nextRetry = row.retryCount() + 1;
+        if (nextRetry > MAX_RETRY_COUNT) {
+            failureHandler.deadLetter(row.id(), row.eventId(), error, ALERT_DEAD_LETTER);
+            return AuditRelayOutcome.DEAD_LETTER;
+        }
+        Instant nextRetryAt = clock.instant().plus(backoff(nextRetry));
+        failureHandler.scheduleRetry(row.id(), nextRetry, nextRetryAt, error);
+        return AuditRelayOutcome.RETRY_SCHEDULED;
+    }
 
-        Map<String, Object> detail = new LinkedHashMap<>();
-        detail.put("outboxId", row.id());
-        detail.put("eventId", row.eventId());
-        detail.put("error", error);
-        alerts.raise(alertCode, detail);
-        return AuditRelayOutcome.DEAD_LETTER;
+    private static Duration backoff(int retryCount) {
+        long multiplier = 1L << Math.min(retryCount - 1, 20);
+        long seconds =
+                Math.min(BASE_BACKOFF.getSeconds() * multiplier, MAX_BACKOFF.getSeconds());
+        return Duration.ofSeconds(seconds);
+    }
+
+    private static String errorMessage(DataAccessException failure) {
+        String message = failure.getMessage();
+        if (message == null || message.isBlank()) {
+            return failure.getClass().getSimpleName();
+        }
+        return message;
+    }
+
+    private static AuditRecord toRecord(OutboxRow row, Payload payload) {
+        return new AuditRecord(
+                payload.eventId(),
+                payload.aggregateType(),
+                payload.aggregateId(),
+                payload.eventType(),
+                payload.fromState(),
+                payload.toState(),
+                payload.outcome(),
+                row.actor(),
+                payload.occurredAt(),
+                payload.rawJson());
     }
 
     private static String text(JsonNode root, String field) {
@@ -260,7 +288,8 @@ public class AuditOutboxRelay {
             String eventType,
             String actor,
             String payload,
-            String status) {}
+            String status,
+            int retryCount) {}
 
     private record Payload(
             String eventId,
