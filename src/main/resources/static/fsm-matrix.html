@@ -1,0 +1,939 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Payment FSM Matrix</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+  :root {
+    --paper: #f5f4ef;
+    --surface: #fffef9;
+    --surface-2: #eeece4;
+    --ink: #172026;
+    --muted: #5c6b73;
+    --line: #d7d4c8;
+    --line-strong: #b9b5a7;
+    --blue: #2457c5;
+    --blue-soft: #e7edfc;
+    --green: #1f7a4d;
+    --green-soft: #e4f3eb;
+    --amber: #a86400;
+    --amber-soft: #fbf0dc;
+    --red: #b23a32;
+    --red-soft: #fbe8e6;
+    --violet: #6a4c93;
+    --violet-soft: #f0eafa;
+    --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    color-scheme: light;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --paper: #0f1518;
+      --surface: #161f24;
+      --surface-2: #1d282e;
+      --ink: #e8ece9;
+      --muted: #9aa8ad;
+      --line: #2b373d;
+      --line-strong: #45545c;
+      --blue: #7aa2ff;
+      --blue-soft: #1b2a4d;
+      --green: #6fd3a3;
+      --green-soft: #143529;
+      --amber: #f0b35a;
+      --amber-soft: #3a2a12;
+      --red: #ff8b82;
+      --red-soft: #3d1f1d;
+      --violet: #c3a6f0;
+      --violet-soft: #2d2340;
+      color-scheme: dark;
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --paper: #0f1518;
+    --surface: #161f24;
+    --surface-2: #1d282e;
+    --ink: #e8ece9;
+    --muted: #9aa8ad;
+    --line: #2b373d;
+    --line-strong: #45545c;
+    --blue: #7aa2ff;
+    --blue-soft: #1b2a4d;
+    --green: #6fd3a3;
+    --green-soft: #143529;
+    --amber: #f0b35a;
+    --amber-soft: #3a2a12;
+    --red: #ff8b82;
+    --red-soft: #3d1f1d;
+    --violet: #c3a6f0;
+    --violet-soft: #2d2340;
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 16px;
+    line-height: 1.65;
+    padding: 34px max(20px, env(safe-area-inset-left)) 64px max(20px, env(safe-area-inset-right));
+  }
+
+  .page {
+    max-width: 1120px;
+    margin: 0 auto;
+    display: grid;
+    gap: 42px;
+  }
+
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  h1, h2, h3 {
+    margin: 0;
+    text-wrap: balance;
+    letter-spacing: -0.02em;
+  }
+
+  h1 {
+    font-size: clamp(2rem, 5vw, 3.5rem);
+    line-height: 1.05;
+    font-weight: 600;
+    max-width: 18ch;
+  }
+
+  h2 {
+    font-size: clamp(1.35rem, 3vw, 1.9rem);
+    font-weight: 600;
+  }
+
+  h3 {
+    font-size: 1rem;
+    font-weight: 600;
+  }
+
+  p { margin: 0; }
+
+  a { color: var(--blue); text-underline-offset: 3px; }
+
+  .hero {
+    display: grid;
+    gap: 18px;
+    padding-bottom: 8px;
+  }
+
+  .lede {
+    font-size: clamp(1.02rem, 2vw, 1.2rem);
+    color: var(--muted);
+    max-width: 72ch;
+  }
+
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .chip {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    padding: 5px 10px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  .chip.green { color: var(--green); border-color: color-mix(in srgb, var(--green) 40%, var(--line)); }
+  .chip.red { color: var(--red); border-color: color-mix(in srgb, var(--red) 40%, var(--line)); }
+  .chip.amber { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 40%, var(--line)); }
+  .chip.violet { color: var(--violet); border-color: color-mix(in srgb, var(--violet) 40%, var(--line)); }
+
+  section {
+    display: grid;
+    gap: 18px;
+  }
+
+  .section-head {
+    display: grid;
+    gap: 6px;
+    max-width: 78ch;
+  }
+
+  .section-head p { color: var(--muted); }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 20px;
+  }
+
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  .steps {
+    display: grid;
+    gap: 0;
+  }
+
+  .step {
+    display: grid;
+    grid-template-columns: 34px 1fr;
+    gap: 12px;
+    padding: 14px 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .step:first-child { border-top: 0; padding-top: 0; }
+  .step:last-child { padding-bottom: 0; }
+
+  .step-num {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--blue);
+    font-weight: 600;
+    padding-top: 2px;
+  }
+
+  .step p { color: var(--muted); margin-top: 3px; }
+
+  figure {
+    margin: 0;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 16px;
+    display: grid;
+    gap: 12px;
+  }
+
+  figure svg {
+    width: 100%;
+    height: auto;
+    display: block;
+    overflow: visible;
+  }
+
+  figcaption {
+    color: var(--muted);
+    font-size: 0.9rem;
+    line-height: 1.55;
+    border-top: 1px solid var(--line);
+    padding-top: 10px;
+  }
+
+  .fig-title {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .node { fill: var(--surface-2); stroke: var(--line-strong); stroke-width: 1.4; }
+  .node.payment { stroke: var(--blue); }
+  .node.refund { stroke: var(--green); }
+  .node.manual { stroke: var(--violet); }
+  .node.terminal { stroke: var(--muted); }
+  .node.start { fill: var(--blue-soft); stroke: var(--blue); stroke-width: 2; }
+  .node-text { fill: var(--ink); font-family: var(--mono); font-size: 11.5px; font-weight: 600; }
+  .node-sub { fill: var(--muted); font-family: var(--mono); font-size: 9.5px; }
+
+  .edge { fill: none; stroke: var(--muted); stroke-width: 1.4; }
+  .edge.accepted { stroke: var(--green); }
+  .edge.blue { stroke: var(--blue); }
+  .edge.late { stroke: var(--red); stroke-dasharray: 6 4; }
+  .edge.retry { stroke: var(--amber); stroke-dasharray: 4 4; }
+  .edge.manual { stroke: var(--violet); }
+  .edge-label { fill: var(--muted); font-family: var(--mono); font-size: 9.5px; }
+  .edge-label.red { fill: var(--red); }
+  .edge-label.green { fill: var(--green); }
+  .edge-label.amber { fill: var(--amber); }
+
+  .table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface);
+    -webkit-overflow-scrolling: touch;
+  }
+
+  table {
+    border-collapse: collapse;
+    width: 100%;
+    min-width: 760px;
+    font-size: 0.82rem;
+  }
+
+  th, td {
+    padding: 9px 10px;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    vertical-align: top;
+  }
+
+  thead th {
+    position: sticky;
+    top: 0;
+    background: var(--surface-2);
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+    font-weight: 500;
+    z-index: 1;
+  }
+
+  tbody th {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+    position: sticky;
+    left: 0;
+    background: var(--surface);
+    border-right: 1px solid var(--line);
+    z-index: 0;
+  }
+
+  tbody tr:last-child td, tbody tr:last-child th { border-bottom: 0; }
+
+  td { color: var(--muted); }
+  td code, th code { font-family: var(--mono); font-size: 0.92em; }
+
+  .move { color: var(--green); font-weight: 500; }
+  .same { color: var(--blue); }
+  .reject { color: var(--red); }
+  .guard { color: var(--amber); font-size: 0.78em; display: block; margin-top: 2px; }
+  .none { color: var(--line-strong); }
+  .stack { display: block; }
+  .stack + .stack { margin-top: 3px; }
+
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--muted);
+  }
+
+  .legend span::before {
+    content: "";
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 2px;
+    margin-right: 5px;
+    vertical-align: -1px;
+  }
+
+  .legend .l-move::before { background: var(--green); }
+  .legend .l-same::before { background: var(--blue); }
+  .legend .l-reject::before { background: var(--red); }
+  .legend .l-none::before { background: var(--line-strong); }
+
+  .headers {
+    display: grid;
+    gap: 0;
+  }
+
+  .header-row {
+    display: grid;
+    grid-template-columns: 190px 1fr;
+    gap: 16px;
+    padding: 15px 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .header-row:first-child { border-top: 0; padding-top: 0; }
+  .header-row:last-child { padding-bottom: 0; }
+
+  .header-name {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--blue);
+    font-weight: 600;
+    word-break: break-word;
+  }
+
+  .header-body p + p { margin-top: 6px; }
+  .header-body .prod { color: var(--muted); font-size: 0.9rem; }
+  .prod strong { color: var(--ink); font-weight: 600; }
+
+  .links {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .link-card {
+    display: grid;
+    gap: 6px;
+    padding: 16px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface);
+    text-decoration: none;
+    color: inherit;
+  }
+
+  .link-card:hover { border-color: var(--blue); }
+  .link-card .label { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+  .link-card .url { font-family: var(--mono); font-size: 0.86rem; color: var(--blue); overflow-wrap: anywhere; }
+  .link-card .note { font-size: 0.86rem; color: var(--muted); }
+
+  code.inline {
+    font-family: var(--mono);
+    font-size: 0.88em;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    padding: 1px 5px;
+  }
+
+  .callout {
+    border-left: 3px solid var(--amber);
+    background: var(--amber-soft);
+    padding: 12px 14px;
+    border-radius: 0 10px 10px 0;
+    font-size: 0.92rem;
+    color: var(--ink);
+  }
+
+  @media (max-width: 760px) {
+    body { padding-top: 24px; }
+    .grid-2, .links { grid-template-columns: 1fr; }
+    .header-row { grid-template-columns: 1fr; gap: 4px; }
+    table { font-size: 0.78rem; }
+    th, td { padding: 8px; }
+  }
+</style>
+
+</head>
+<body>
+<div class="page">
+  <header class="hero">
+    <div class="eyebrow">Order lifecycle · strict transition table</div>
+    <h1>Every legal move is a row — everything else is rejected.</h1>
+    <p class="lede">
+      The order state machine is table-driven: <code class="inline">OrderTransitionTable</code>
+      registers each accepted transition as <strong>(from state, event, ordered guard) → target state,
+      actions, reason</strong>. <code class="inline">FsmEngine</code> looks the event up in that
+      state's row, evaluates guards in order, and returns a rejection for any undefined or
+      unsatisfied pair. There is no implicit fall-through.
+    </p>
+    <div class="chips">
+      <span class="chip">12 states</span>
+      <span class="chip">16 rule families</span>
+      <span class="chip green">accepted → CAS + audit + outbox</span>
+      <span class="chip amber">guarded → ordered predicates</span>
+      <span class="chip red">undefined / rejected → 422</span>
+    </div>
+  </header>
+
+  <section>
+    <div class="section-head">
+      <div class="eyebrow">How the table decides</div>
+      <h2>Lookup, guard, decide, commit</h2>
+      <p>The event is never interpreted ad hoc. A missing pair is a rejection, not a no-op, and a failed guard is a rejection with a machine-readable reason.</p>
+    </div>
+    <div class="card">
+      <div class="steps">
+        <div class="step">
+          <div class="step-num">01</div>
+          <div>
+            <h3>Resolve the row</h3>
+            <p>Key the table by <code class="inline">(currentState, event)</code>. If no row exists, return <code class="inline">REJECT / unsupported</code>.</p>
+          </div>
+        </div>
+        <div class="step">
+          <div class="step-num">02</div>
+          <div>
+            <h3>Evaluate guards in order</h3>
+            <p>Rows are ordered. The first guard that passes chooses the target; later rows are not considered. A row with <code class="inline">ALWAYS</code> is the explicit fallback.</p>
+          </div>
+        </div>
+        <div class="step">
+          <div class="step-num">03</div>
+          <div>
+            <h3>Return a typed decision</h3>
+            <p>The decision carries outcome, kind (<code class="inline">ACCEPT</code>, <code class="inline">IDEMPOTENT</code>, <code class="inline">RETRYABLE</code>, <code class="inline">NEEDS_QUERY</code>, <code class="inline">ANOMALY_ALERT</code>), target state, action set, and reason.</p>
+          </div>
+        </div>
+        <div class="step">
+          <div class="step-num">04</div>
+          <div>
+            <h3>Commit with compare-and-swap</h3>
+            <p>The pipeline writes the target only if status and version still match, then records audit intent and any outbox task in the same transaction.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <div class="eyebrow">Payment lifecycle</div>
+      <h2>Payment states and terminal bridges</h2>
+      <p>Blue is the payment path, amber is a retry or reconciliation edge, red is a late payment that re-enters refunding.</p>
+    </div>
+
+    <figure>
+      <div class="fig-title">Figure 1 — payment transitions</div>
+      <svg viewBox="0 0 860 400" role="img" aria-label="Payment state diagram: PAYING moves to PAID, AMOUNT_MISMATCH, PAY_FAILED, CLOSED, EXPIRED, or FORCE_CLOSED; terminal states can move to ABNORMAL_REFUNDING on a late payment.">
+        <defs>
+          <marker id="arrow-muted" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--muted)"/></marker>
+          <marker id="arrow-green" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--green)"/></marker>
+          <marker id="arrow-red" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--red)"/></marker>
+          <marker id="arrow-amber" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--amber)"/></marker>
+          <marker id="arrow-blue" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--blue)"/></marker>
+        </defs>
+
+        <rect class="node start" x="40" y="150" width="150" height="46" rx="10"/>
+        <text class="node-text" x="115" y="178" text-anchor="middle">PAYING</text>
+
+        <rect class="node payment" x="300" y="35" width="150" height="46" rx="10"/>
+        <text class="node-text" x="375" y="63" text-anchor="middle">PAID</text>
+
+        <rect class="node payment" x="300" y="125" width="150" height="46" rx="10"/>
+        <text class="node-text" x="375" y="153" text-anchor="middle">AMOUNT_MISMATCH</text>
+
+        <rect class="node terminal" x="640" y="35" width="150" height="46" rx="10"/>
+        <text class="node-text" x="715" y="63" text-anchor="middle">FORCE_CLOSED</text>
+
+        <rect class="node terminal" x="640" y="135" width="150" height="46" rx="10"/>
+        <text class="node-text" x="715" y="163" text-anchor="middle">CLOSED</text>
+
+        <rect class="node terminal" x="640" y="235" width="150" height="46" rx="10"/>
+        <text class="node-text" x="715" y="263" text-anchor="middle">EXPIRED</text>
+
+        <rect class="node terminal" x="40" y="285" width="150" height="46" rx="10"/>
+        <text class="node-text" x="115" y="313" text-anchor="middle">PAY_FAILED</text>
+
+        <rect class="node refund" x="640" y="335" width="150" height="46" rx="10"/>
+        <text class="node-text" x="715" y="363" text-anchor="middle">ABNORMAL_REFUNDING</text>
+
+        <path class="edge blue" marker-end="url(#arrow-blue)" d="M190,160 C240,148 265,100 300,68"/>
+        <text class="edge-label" x="220" y="112">PAY_SUCCESS · match</text>
+
+        <path class="edge blue" marker-end="url(#arrow-blue)" d="M190,175 C240,175 265,160 300,150"/>
+        <text class="edge-label" x="212" y="192">PAY_SUCCESS · mismatch</text>
+
+        <path class="edge" marker-end="url(#arrow-muted)" d="M115,196 L115,285"/>
+        <text class="edge-label" x="124" y="244">PAY_FAILED</text>
+
+        <path class="edge blue" marker-end="url(#arrow-blue)" d="M190,155 C360,112 470,72 640,62"/>
+        <text class="edge-label" x="395" y="100">FORCE_CLOSE · manager</text>
+
+        <path class="edge blue" marker-end="url(#arrow-blue)" d="M190,181 C360,196 470,176 640,162"/>
+        <text class="edge-label" x="390" y="203">MANUAL_CANCEL · confirmed unpaid</text>
+
+        <path class="edge blue" marker-end="url(#arrow-blue)" d="M190,195 C360,245 470,252 640,258"/>
+        <text class="edge-label" x="380" y="258">EXPIRE / STATUS_CHECK · unpaid</text>
+
+        <path class="edge retry" marker-end="url(#arrow-amber)" d="M70,285 C55,255 55,225 70,196"/>
+        <text class="edge-label amber" x="8" y="248">RETRY_PAYMENT</text>
+
+        <path class="edge" marker-end="url(#arrow-muted)" d="M190,308 C360,308 470,282 640,266"/>
+        <text class="edge-label" x="410" y="303">EXPIRE · window elapsed</text>
+
+        <path class="edge late" marker-end="url(#arrow-red)" d="M715,181 L715,335"/>
+        <text class="edge-label red" x="724" y="238">late PAY_SUCCESS</text>
+
+        <path class="edge late" marker-end="url(#arrow-red)" d="M760,281 C785,302 785,320 760,335"/>
+        <text class="edge-label red" x="770" y="316">reconcile paid</text>
+
+        <path class="edge retry" marker-end="url(#arrow-amber)" d="M715,35 C735,10 775,10 790,35"/>
+        <text class="edge-label amber" x="724" y="18">reconcile clears</text>
+
+        <path class="edge retry" marker-end="url(#arrow-amber)" d="M715,281 C735,306 775,306 790,281"/>
+        <text class="edge-label amber" x="724" y="322">reconcile clears</text>
+
+        <path class="edge manual" marker-end="url(#arrow-muted)" d="M450,160 C530,210 590,300 640,348"/>
+        <text class="edge-label" x="500" y="285">RESOLVE_MISMATCH · approval</text>
+
+        <text class="edge-label red" x="300" y="22">PAID + FORCE_CLOSE → reject</text>
+        <text class="edge-label" x="300" y="118">PAID + PAY_FAILED → P1 alert</text>
+      </svg>
+      <figcaption>
+        Payment side. A missing or rejected pair never changes state: <code class="inline">PAID + FORCE_CLOSE</code>
+        is rejected, and <code class="inline">PAID + PAY_FAILED</code> keeps the state and raises P1. A late
+        <code class="inline">PAY_SUCCESS</code> on any terminal-for-payment state enters the abnormal-refund path.
+      </figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <div class="eyebrow">Refund lifecycle</div>
+      <h2>Settlement and manual resolution</h2>
+      <p>Quantity and money are guarded independently. A disagreement reaches an explicit manual state rather than a silent no-op.</p>
+    </div>
+
+    <figure>
+      <div class="fig-title">Figure 2 — refund transitions</div>
+      <svg viewBox="0 0 860 360" role="img" aria-label="Refund state diagram: PAID or PARTIAL_REFUNDED can start REFUNDING; settlement moves to PARTIAL_REFUNDED, FULL_REFUNDED, or REFUND_MANUAL_REQUIRED; manual completion resolves the manual state.">
+        <defs>
+          <marker id="r-arrow-muted" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--muted)"/></marker>
+          <marker id="r-arrow-green" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--green)"/></marker>
+          <marker id="r-arrow-violet" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--violet)"/></marker>
+          <marker id="r-arrow-amber" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--amber)"/></marker>
+        </defs>
+
+        <rect class="node payment" x="40" y="28" width="220" height="46" rx="10"/>
+        <text class="node-text" x="150" y="56" text-anchor="middle">PAID / PARTIAL_REFUNDED</text>
+
+        <rect class="node refund" x="40" y="150" width="150" height="46" rx="10"/>
+        <text class="node-text" x="115" y="178" text-anchor="middle">REFUNDING</text>
+
+        <rect class="node refund" x="40" y="260" width="180" height="46" rx="10"/>
+        <text class="node-text" x="130" y="288" text-anchor="middle">ABNORMAL_REFUNDING</text>
+
+        <rect class="node refund" x="360" y="150" width="170" height="46" rx="10"/>
+        <text class="node-text" x="445" y="178" text-anchor="middle">PARTIAL_REFUNDED</text>
+
+        <rect class="node refund" x="650" y="150" width="150" height="46" rx="10"/>
+        <text class="node-text" x="725" y="178" text-anchor="middle">FULL_REFUNDED</text>
+
+        <rect class="node manual" x="360" y="260" width="200" height="46" rx="10"/>
+        <text class="node-text" x="460" y="288" text-anchor="middle">REFUND_MANUAL_REQUIRED</text>
+
+        <path class="edge accepted" marker-end="url(#r-arrow-green)" d="M150,74 L150,150"/>
+        <text class="edge-label green" x="160" y="112">APPLY_ITEM_REFUND · qty + money guards</text>
+
+        <path class="edge accepted" marker-end="url(#r-arrow-green)" d="M190,173 L360,173"/>
+        <text class="edge-label green" x="235" y="164">settle partial</text>
+
+        <path class="edge accepted" marker-end="url(#r-arrow-green)" d="M190,160 C350,104 510,104 650,150"/>
+        <text class="edge-label green" x="385" y="103">settle full · qty 0</text>
+
+        <path class="edge manual" marker-end="url(#r-arrow-violet)" d="M190,190 C250,238 300,268 360,283"/>
+        <text class="edge-label" x="205" y="244">invariant break / reject / exhausted</text>
+
+        <path class="edge accepted" marker-end="url(#r-arrow-green)" d="M220,282 C370,282 520,224 650,180"/>
+        <text class="edge-label green" x="380" y="270">settled = paid</text>
+
+        <path class="edge manual" marker-end="url(#r-arrow-violet)" d="M220,300 C270,300 310,296 360,291"/>
+        <text class="edge-label" x="235" y="316">partial / mismatch / reject</text>
+
+        <path class="edge manual" marker-end="url(#r-arrow-violet)" d="M500,260 C500,222 460,198 420,181"/>
+        <text class="edge-label" x="505" y="230">manual completed · amount remains</text>
+
+        <path class="edge manual" marker-end="url(#r-arrow-violet)" d="M520,260 C580,222 620,196 650,181"/>
+        <text class="edge-label" x="535" y="222">manual completed · full</text>
+
+        <path class="edge retry" marker-end="url(#r-arrow-amber)" d="M40,150 C18,124 18,96 40,74"/>
+        <text class="edge-label amber" x="4" y="120">retryable</text>
+
+        <path class="edge retry" marker-end="url(#r-arrow-amber)" d="M40,260 C18,234 18,206 40,184"/>
+        <text class="edge-label amber" x="4" y="230">retryable</text>
+
+        <path class="edge retry" marker-end="url(#r-arrow-amber)" d="M360,260 C338,234 338,206 360,184"/>
+        <text class="edge-label amber" x="320" y="230">callback records</text>
+      </svg>
+      <figcaption>
+        Refund side. <code class="inline">REFUND_FAILED</code> keeps the state and backs off; a non-retryable
+        rejection or exhausted budget moves to manual handling. Manual completion resolves to
+        <code class="inline">FULL_REFUNDED</code> or <code class="inline">PARTIAL_REFUNDED</code>; an approved
+        write-off keeps the manual state.
+      </figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <div class="eyebrow">Transition matrix</div>
+      <h2>Payment matrix</h2>
+      <p>Rows are current states, columns are events. A cell shows the target state, <span class="same">=</span> for a same-state decision, <span class="reject">✕</span> for an explicit rejection, or <span class="none">·</span> when the pair is undefined and therefore rejected.</p>
+    </div>
+    <div class="legend">
+      <span class="l-move">target state</span>
+      <span class="l-same">same state / idempotent</span>
+      <span class="l-reject">explicit reject</span>
+      <span class="l-none">undefined → reject</span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>State</th>
+            <th>PAY_SUCCESS</th>
+            <th>PAY_FAILED</th>
+            <th>EXPIRE</th>
+            <th>MANUAL_CANCEL</th>
+            <th>FORCE_CLOSE</th>
+            <th>RETRY_PAYMENT</th>
+            <th>RESOLVE_MISMATCH</th>
+            <th>STATUS_CHECK</th>
+            <th>RECONCILE</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th>PAYING</th>
+            <td><span class="stack move">PAID</span><span class="stack same">AMOUNT_MISMATCH</span><span class="guard">amount match / mismatch</span></td>
+            <td class="move">PAY_FAILED</td>
+            <td><span class="stack move">EXPIRED</span><span class="stack move">PAID / AMOUNT_MISMATCH</span><span class="guard">unpaid / paid observation</span></td>
+            <td><span class="stack move">CLOSED</span><span class="stack move">PAID / AMOUNT_MISMATCH</span><span class="stack same">= retryable</span><span class="guard">gateway observation</span></td>
+            <td><span class="move">FORCE_CLOSED</span><span class="guard">manager override</span></td>
+            <td class="none">·</td>
+            <td class="none">·</td>
+            <td><span class="stack move">PAID</span><span class="stack same">AMOUNT_MISMATCH</span><span class="stack move">EXPIRED</span></td>
+            <td class="none">·</td>
+          </tr>
+          <tr>
+            <th>PAID</th>
+            <td><span class="stack same">= same TxID</span><span class="stack same">PAID + P1</span><span class="guard">different TxID = invariant alert</span></td>
+            <td><span class="same">PAID + P1</span><span class="guard">anomaly, no state change</span></td>
+            <td class="none">·</td>
+            <td class="none">·</td>
+            <td class="reject">✕</td>
+            <td class="none">·</td>
+            <td class="none">·</td>
+            <td class="none">·</td>
+            <td class="none">·</td>
+          </tr>
+          <tr>
+            <th>AMOUNT_MISMATCH</th>
+            <td class="same">=</td>
+            <td class="none">·</td>
+            <td class="none">·</td>
+            <td class="none">·</td>
+            <td class="reject">✕</td>
+            <td class="none">·</td>
+            <td><span class="move">ABNORMAL_REFUNDING</span><span class="guard">approval recorded</span></td>
+            <td class="none">·</td>
+            <td class="none">·</td>
+          </tr>
+          <tr>
+            <th>PAY_FAILED</th>
+            <td class="move">ABNORMAL_REFUNDING</td>
+            <td class="same">=</td>
+            <td><span class="move">EXPIRED</span><span class="guard">window elapsed; query if unreachable</span></td>
+            <td><span class="stack move">CLOSED</span><span class="stack move">PAID / AMOUNT_MISMATCH</span><span class="stack same">= retryable</span></td>
+            <td class="reject">✕</td>
+            <td><span class="move">PAYING</span><span class="guard">parity row; this gateway never emits it</span></td>
+            <td class="none">·</td>
+            <td class="none">·</td>
+            <td class="none">·</td>
+          </tr>
+          <tr>
+            <th>CLOSED</th>
+            <td class="move">ABNORMAL_REFUNDING</td>
+            <td class="same">=</td>
+            <td class="none">·</td>
+            <td class="none">·</td>
+            <td class="reject">✕</td>
+            <td class="none">·</td>
+            <td class="none">·</td>
+            <td class="none">·</td>
+            <td class="none">·</td>
+          </tr>
+          <tr>
+            <th>EXPIRED</th>
+            <td class="move">ABNORMAL_REFUNDING</td>
+            <td class="same">=</td>
+            <td class="none">·</td>
+            <td class="none">·</td>
+            <td class="reject">✕</td>
+            <td class="none">·</td>
+            <td class="none">·</td>
+            <td><span class="stack move">ABNORMAL_REFUNDING</span><span class="stack same">= retryable / exhausted</span></td>
+            <td><span class="same">= clear flag</span><span class="guard">only CLOSED observation</span></td>
+          </tr>
+          <tr>
+            <th>FORCE_CLOSED</th>
+            <td class="move">ABNORMAL_REFUNDING</td>
+            <td class="same">=</td>
+            <td class="none">·</td>
+            <td class="none">·</td>
+            <td class="reject">✕</td>
+            <td class="none">·</td>
+            <td class="none">·</td>
+            <td><span class="stack move">ABNORMAL_REFUNDING</span><span class="stack same">= retryable / exhausted</span></td>
+            <td><span class="same">= clear flag</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <div class="eyebrow">Transition matrix</div>
+      <h2>Refund matrix</h2>
+      <p>Initiation is allowed only from a settled payment state. Settlement is decided by the remaining in-flight refunds, the settled amount, and the item quantities.</p>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>State</th>
+            <th>APPLY_ITEM_REFUND</th>
+            <th>REFUND_SUCCESS</th>
+            <th>REFUND_FAILED</th>
+            <th>REFUND_REJECTED</th>
+            <th>REFUND_EXHAUSTED</th>
+            <th>MANUAL_RESOLVED</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th>PAID</th>
+            <td><span class="move">REFUNDING</span><span class="guard">qty + money guards</span></td>
+            <td><span class="same">= settled duplicate</span><span class="guard">mismatch → P1</span></td>
+            <td class="none">·</td>
+            <td class="none">·</td>
+            <td class="none">·</td>
+            <td class="none">·</td>
+          </tr>
+          <tr>
+            <th>PARTIAL_REFUNDED</th>
+            <td><span class="move">REFUNDING</span><span class="guard">qty + money guards</span></td>
+            <td class="same">= settled duplicate</td>
+            <td class="none">·</td>
+            <td class="none">·</td>
+            <td class="none">·</td>
+            <td class="none">·</td>
+          </tr>
+          <tr>
+            <th>REFUNDING</th>
+            <td><span class="move">REFUNDING</span><span class="guard">another item</span></td>
+            <td><span class="stack same">= others in flight</span><span class="stack move">PARTIAL_REFUNDED</span><span class="stack move">FULL_REFUNDED</span><span class="stack move">REFUND_MANUAL_REQUIRED</span></td>
+            <td><span class="same">= retryable + backoff</span></td>
+            <td><span class="move">REFUND_MANUAL_REQUIRED</span></td>
+            <td><span class="move">REFUND_MANUAL_REQUIRED</span><span class="guard">retry ≥ 6</span></td>
+            <td class="none">·</td>
+          </tr>
+          <tr>
+            <th>ABNORMAL_REFUNDING</th>
+            <td class="none">·</td>
+            <td><span class="stack move">FULL_REFUNDED</span><span class="stack move">REFUND_MANUAL_REQUIRED</span><span class="guard">settled = paid / otherwise</span></td>
+            <td><span class="same">= retryable + backoff</span></td>
+            <td><span class="move">REFUND_MANUAL_REQUIRED</span></td>
+            <td><span class="move">REFUND_MANUAL_REQUIRED</span></td>
+            <td class="none">·</td>
+          </tr>
+          <tr>
+            <th>FULL_REFUNDED</th>
+            <td class="none">·</td>
+            <td class="same">= settled duplicate</td>
+            <td class="none">·</td>
+            <td class="none">·</td>
+            <td class="none">·</td>
+            <td class="none">·</td>
+          </tr>
+          <tr>
+            <th>REFUND_MANUAL_REQUIRED</th>
+            <td class="none">·</td>
+            <td><span class="same">= record + notify ops</span></td>
+            <td class="none">·</td>
+            <td class="none">·</td>
+            <td class="none">·</td>
+            <td><span class="stack move">FULL_REFUNDED</span><span class="stack move">PARTIAL_REFUNDED</span><span class="stack same">= write-off</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="callout">
+      The table is the authority, but the guards come from <code class="inline">RefundGuards</code>:
+      quantity and money are checked together, and a quantity/money disagreement goes to
+      <code class="inline">REFUND_MANUAL_REQUIRED</code> with a P1 alert — never a silent success.
+    </div>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <div class="eyebrow">Webhook security</div>
+      <h2>What the four headers mean</h2>
+      <p>The signature covers the raw body exactly as received. The server verifies it before parsing JSON or storing anything.</p>
+    </div>
+    <div class="card headers">
+      <div class="header-row">
+        <div class="header-name">X-Signature</div>
+        <div class="header-body">
+          <p>The cryptographic signature over <code class="inline">timestamp + "\\n" + nonce + "\\n" + rawBody</code>. It proves the request came from the gateway and that the body was not modified.</p>
+          <p class="prod"><strong>Production:</strong> the PSP signs with a shared HMAC key (or its RSA private key); the merchant verifies with the configured secret/public key in constant time.</p>
+        </div>
+      </div>
+      <div class="header-row">
+        <div class="header-name">X-Signature-Algorithm</div>
+        <div class="header-body">
+          <p>Names the algorithm, for example <code class="inline">HMAC_SHA256</code> or <code class="inline">RSA2</code>. The server accepts only configured algorithms and never trusts a <code class="inline">sign_type</code> field in the body.</p>
+          <p class="prod"><strong>Production:</strong> a fixed allowlist per provider; algorithm confusion and “none” are rejected before any key lookup.</p>
+        </div>
+      </div>
+      <div class="header-row">
+        <div class="header-name">X-Timestamp</div>
+        <div class="header-body">
+          <p>Epoch seconds for the signed request. The server rejects anything outside ±300 seconds, which bounds the replay window even if a nonce store is unavailable.</p>
+          <p class="prod"><strong>Production:</strong> NTP-synchronized clocks on both sides; the timestamp bound is tighter than the nonce TTL so a stale request cannot pass the timestamp check after its nonce expires.</p>
+        </div>
+      </div>
+      <div class="header-row">
+        <div class="header-name">X-Nonce</div>
+        <div class="header-body">
+          <p>A unique value per request. After the signature passes, the server claims it with <code class="inline">SET NX EX</code> in Redis; a reused nonce is a replay and gets 401.</p>
+          <p class="prod"><strong>Production:</strong> a distributed nonce store with a TTL covering the timestamp window. Signature verification happens first, so an attacker cannot burn a legitimate nonce with a forged request.</p>
+        </div>
+      </div>
+    </div>
+    <div class="callout">
+      These headers are for <em>gateway-to-merchant</em> webhooks. POS/ops callers use the signed bearer token instead;
+      internal callers use <code class="inline">X-Internal-Token</code>.
+    </div>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <div class="eyebrow">Live verification</div>
+      <h2>Open it in a browser</h2>
+      <p>The demo profile is running on this machine. Swagger UI can drive the POS, demo, and internal endpoints; the signed webhook path is exercised by the e2e script.</p>
+    </div>
+    <div class="links">
+      <a class="link-card" href="http://localhost:8080/swagger-ui/index.html" target="_blank" rel="noreferrer">
+        <span class="label">Swagger UI · local</span>
+        <span class="url">http://localhost:8080/swagger-ui/index.html</span>
+        <span class="note">Authorize with a POS token, seed inventory, create an order, script a payment, run a status check.</span>
+      </a>
+      <a class="link-card" href="http://10.0.0.95:8080/swagger-ui/index.html" target="_blank" rel="noreferrer">
+        <span class="label">Swagger UI · LAN</span>
+        <span class="url">http://10.0.0.95:8080/swagger-ui/index.html</span>
+        <span class="note">Use this if the browser is on another machine on the same network and port 8080 is allowed.</span>
+      </a>
+      <a class="link-card" href="http://localhost:8080/v3/api-docs" target="_blank" rel="noreferrer">
+        <span class="label">Generated OpenAPI</span>
+        <span class="url">http://localhost:8080/v3/api-docs</span>
+        <span class="note">The live JSON document behind Swagger UI.</span>
+      </a>
+      <div class="link-card">
+        <span class="label">Full signed flow</span>
+        <span class="url">./scripts/e2e.sh</span>
+        <span class="note">Runs the happy path, partial refund, lost callback, late payment, force close, and illegal calls with real HMAC signatures.</span>
+      </div>
+    </div>
+  </section>
+</div>
+</body>
+</html>
