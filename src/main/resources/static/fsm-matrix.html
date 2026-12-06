@@ -269,6 +269,20 @@
   .edge-label.green { fill: var(--green); }
   .edge-label.amber { fill: var(--amber); }
 
+  .flow-node { fill: var(--surface-2); stroke: var(--line-strong); stroke-width: 1.4; }
+  .flow-node.start, .flow-node.commit { fill: var(--blue-soft); stroke: var(--blue); }
+  .flow-node.action { fill: var(--green-soft); stroke: var(--green); }
+  .flow-node.reject { fill: var(--red-soft); stroke: var(--red); }
+  .flow-node.decision { fill: var(--amber-soft); stroke: var(--amber); }
+  .flow-text { fill: var(--ink); font-family: var(--mono); font-size: 10.5px; font-weight: 600; }
+  .flow-sub { fill: var(--muted); font-family: var(--mono); font-size: 8.8px; }
+  .flow-edge { fill: none; stroke: var(--muted); stroke-width: 1.3; }
+  .flow-edge.yes { stroke: var(--green); }
+  .flow-edge.no { stroke: var(--red); }
+  .flow-label { fill: var(--muted); font-family: var(--mono); font-size: 9px; }
+  .flow-label.green { fill: var(--green); }
+  .flow-label.red { fill: var(--red); }
+
   .table-wrap {
     overflow-x: auto;
     border: 1px solid var(--line);
@@ -541,6 +555,167 @@
           </div>
         </div>
       </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <div class="eyebrow">Execution flow</div>
+      <h2>From event to committed decision</h2>
+      <p>This is the non-creation trigger path used by callbacks, operator actions, expiry, and reconciliation. Order creation has its own transaction in <code class="inline">OrderService</code>.</p>
+    </div>
+
+    <figure>
+      <div class="fig-title">Figure 3 — pipeline execution</div>
+      <svg viewBox="0 0 1100 1180" role="img" aria-label="Flowchart: load the order, optionally query the gateway before the lock, acquire the order lock, build the transition context, call the engine, branch on reject, same-state, or move, then CAS, apply actions, commit, dispatch after commit, and release the lock.">
+        <defs>
+          <marker id="f-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--muted)"/></marker>
+          <marker id="f-arrow-green" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--green)"/></marker>
+          <marker id="f-arrow-red" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--red)"/></marker>
+          <marker id="f-arrow-blue" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--blue)"/></marker>
+        </defs>
+
+        <rect class="flow-node start" x="340" y="20" width="220" height="44" rx="10"/>
+        <text class="flow-text" x="450" y="47" text-anchor="middle">Trigger event</text>
+
+        <rect class="flow-node" x="340" y="90" width="220" height="44" rx="9"/>
+        <text class="flow-text" x="450" y="117" text-anchor="middle">Load order by orderNo</text>
+
+        <polygon class="flow-node decision" points="450,160 520,198 450,236 380,198"/>
+        <text class="flow-text" x="450" y="195" text-anchor="middle">Gateway</text>
+        <text class="flow-text" x="450" y="208" text-anchor="middle">needed?</text>
+
+        <rect class="flow-node action" x="60" y="160" width="220" height="50" rx="9"/>
+        <text class="flow-text" x="170" y="181" text-anchor="middle">Query gateway</text>
+        <text class="flow-sub" x="170" y="197" text-anchor="middle">before the lock</text>
+
+        <rect class="flow-node" x="330" y="270" width="240" height="44" rx="9"/>
+        <text class="flow-text" x="450" y="291" text-anchor="middle">Acquire order lock</text>
+        <text class="flow-sub" x="450" y="306" text-anchor="middle">Redis owner token · 5s</text>
+
+        <rect class="flow-node" x="330" y="340" width="240" height="44" rx="9"/>
+        <text class="flow-text" x="450" y="367" text-anchor="middle">Begin short transaction</text>
+
+        <rect class="flow-node" x="300" y="410" width="300" height="50" rx="9"/>
+        <text class="flow-text" x="450" y="431" text-anchor="middle">Build TransitionContext</text>
+        <text class="flow-sub" x="450" y="447" text-anchor="middle">snapshot · observation · guard inputs</text>
+
+        <rect class="flow-node" x="330" y="490" width="240" height="44" rx="9"/>
+        <text class="flow-text" x="450" y="511" text-anchor="middle">engine.decide(...)</text>
+        <text class="flow-sub" x="450" y="526" text-anchor="middle">pure lookup + ordered guards</text>
+
+        <polygon class="flow-node decision" points="450,560 530,600 450,640 370,600"/>
+        <text class="flow-text" x="450" y="596" text-anchor="middle">Outcome?</text>
+        <text class="flow-sub" x="450" y="611" text-anchor="middle">REJECT / SAME / MOVE</text>
+
+        <rect class="flow-node reject" x="40" y="580" width="220" height="50" rx="9"/>
+        <text class="flow-text" x="150" y="601" text-anchor="middle">Audit rejected</text>
+        <text class="flow-sub" x="150" y="617" text-anchor="middle">REQUIRES_NEW</text>
+
+        <rect class="flow-node reject" x="40" y="660" width="220" height="50" rx="9"/>
+        <text class="flow-text" x="150" y="681" text-anchor="middle">Return rejection</text>
+        <text class="flow-sub" x="150" y="697" text-anchor="middle">422 INVALID_TRANSITION</text>
+
+        <rect class="flow-node" x="300" y="680" width="240" height="50" rx="9"/>
+        <text class="flow-text" x="420" y="701" text-anchor="middle">Apply actions + audit</text>
+        <text class="flow-sub" x="420" y="717" text-anchor="middle">no state change</text>
+
+        <rect class="flow-node" x="720" y="580" width="220" height="50" rx="9"/>
+        <text class="flow-text" x="830" y="601" text-anchor="middle">MOVE decision</text>
+        <text class="flow-sub" x="830" y="617" text-anchor="middle">target != current</text>
+
+        <rect class="flow-node" x="720" y="650" width="220" height="44" rx="9"/>
+        <text class="flow-text" x="830" y="677" text-anchor="middle">CAS status + version</text>
+
+        <polygon class="flow-node decision" points="830,720 900,758 830,796 760,758"/>
+        <text class="flow-text" x="830" y="762" text-anchor="middle">CAS ok?</text>
+
+        <rect class="flow-node action" x="720" y="830" width="240" height="56" rx="9"/>
+        <text class="flow-text" x="840" y="851" text-anchor="middle">Apply actions + audit</text>
+        <text class="flow-sub" x="840" y="867" text-anchor="middle">inventory · refund · outbox · alert</text>
+
+        <rect class="flow-node reject" x="720" y="920" width="240" height="56" rx="9"/>
+        <text class="flow-text" x="840" y="941" text-anchor="middle">Re-read with lock</text>
+        <text class="flow-sub" x="840" y="957" text-anchor="middle">re-evaluate once</text>
+
+        <rect class="flow-node reject" x="720" y="1000" width="240" height="50" rx="9"/>
+        <text class="flow-text" x="840" y="1021" text-anchor="middle">Retryable error</text>
+        <text class="flow-sub" x="840" y="1037" text-anchor="middle">409 / caller retries</text>
+
+        <rect class="flow-node commit" x="330" y="830" width="240" height="50" rx="9"/>
+        <text class="flow-text" x="450" y="851" text-anchor="middle">Commit transaction</text>
+        <text class="flow-sub" x="450" y="867" text-anchor="middle">business + audit intent + outbox</text>
+
+        <rect class="flow-node" x="330" y="910" width="260" height="50" rx="9"/>
+        <text class="flow-text" x="460" y="931" text-anchor="middle">afterCommit · async first attempt</text>
+        <text class="flow-sub" x="460" y="947" text-anchor="middle">outside the request thread</text>
+
+        <rect class="flow-node" x="330" y="980" width="260" height="50" rx="9"/>
+        <text class="flow-text" x="460" y="1001" text-anchor="middle">Sweeper fallback</text>
+        <text class="flow-sub" x="460" y="1017" text-anchor="middle">PENDING rows whose time is due</text>
+
+        <rect class="flow-node" x="330" y="1050" width="220" height="44" rx="9"/>
+        <text class="flow-text" x="440" y="1077" text-anchor="middle">Release lock (finally)</text>
+
+        <rect class="flow-node start" x="360" y="1120" width="160" height="40" rx="20"/>
+        <text class="flow-text" x="440" y="1145" text-anchor="middle">Return result</text>
+
+        <path class="flow-edge" marker-end="url(#f-arrow)" d="M450,64 L450,90"/>
+        <path class="flow-edge" marker-end="url(#f-arrow)" d="M450,134 L450,160"/>
+        <path class="flow-edge yes" marker-end="url(#f-arrow-green)" d="M380,198 C340,198 320,185 280,185"/>
+        <text class="flow-label green" x="300" y="180">yes</text>
+        <path class="flow-edge" marker-end="url(#f-arrow)" d="M170,210 L170,292 L330,292"/>
+        <path class="flow-edge no" marker-end="url(#f-arrow-red)" d="M450,236 L450,270"/>
+        <text class="flow-label red" x="458" y="258">no</text>
+        <path class="flow-edge" marker-end="url(#f-arrow)" d="M450,314 L450,340"/>
+        <path class="flow-edge" marker-end="url(#f-arrow)" d="M450,384 L450,410"/>
+        <path class="flow-edge" marker-end="url(#f-arrow)" d="M450,460 L450,490"/>
+        <path class="flow-edge" marker-end="url(#f-arrow)" d="M450,534 L450,560"/>
+
+        <path class="flow-edge no" marker-end="url(#f-arrow-red)" d="M370,600 L260,605"/>
+        <text class="flow-label red" x="290" y="592">REJECT</text>
+        <path class="flow-edge" marker-end="url(#f-arrow)" d="M150,630 L150,660"/>
+        <path class="flow-edge" marker-end="url(#f-arrow)" d="M150,710 L150,740"/>
+
+        <path class="flow-edge" marker-end="url(#f-arrow)" d="M450,640 L450,680"/>
+        <text class="flow-label" x="458" y="664">SAME_STATE</text>
+        <path class="flow-edge" marker-end="url(#f-arrow)" d="M420,730 L420,830"/>
+
+        <path class="flow-edge yes" marker-end="url(#f-arrow-green)" d="M530,600 L720,605"/>
+        <text class="flow-label green" x="610" y="592">MOVE</text>
+        <path class="flow-edge" marker-end="url(#f-arrow)" d="M830,630 L830,650"/>
+        <path class="flow-edge" marker-end="url(#f-arrow)" d="M830,694 L830,720"/>
+        <path class="flow-edge yes" marker-end="url(#f-arrow-green)" d="M830,796 L830,830"/>
+        <text class="flow-label green" x="838" y="816">ok</text>
+        <path class="flow-edge no" marker-end="url(#f-arrow-red)" d="M900,758 C990,758 1040,850 1040,948 L960,948"/>
+        <text class="flow-label red" x="1000" y="845">conflict</text>
+        <path class="flow-edge" marker-end="url(#f-arrow)" d="M840,976 L840,1000"/>
+        <path class="flow-edge yes" marker-end="url(#f-arrow-green)" d="M720,858 L570,858"/>
+        <text class="flow-label green" x="610" y="850">actions done</text>
+
+        <path class="flow-edge" marker-end="url(#f-arrow)" d="M450,880 L450,910"/>
+        <path class="flow-edge" marker-end="url(#f-arrow)" d="M460,960 L460,980"/>
+        <path class="flow-edge" marker-end="url(#f-arrow)" d="M440,1030 L440,1050"/>
+        <path class="flow-edge" marker-end="url(#f-arrow)" d="M440,1094 L440,1120"/>
+      </svg>
+      <figcaption>
+        A rejection writes an independent audit row and returns 422 without touching the order. A same-state decision applies its actions but does not move; a MOVE decision is guarded by CAS, and a CAS conflict re-reads with a pessimistic lock and decides once more. The lock is released in <code class="inline">finally</code> on every path.
+      </figcaption>
+    </figure>
+
+    <div class="card">
+      <div class="section-head" style="margin-bottom: 10px;">
+        <div class="eyebrow">P1 是什么</div>
+        <h3>Priority 1：最高优先级的运维/财务告警</h3>
+      </div>
+      <p style="color: var(--muted);">
+        P1 不是订单状态，也不是 Java 类型，而是告警等级：需要立即通知值班人员处理的最高优先级事件。代码里通过
+        <code class="inline">AlertSink.raise(code, detail)</code> 发出；默认的
+        <code class="inline">LoggingAlertSink</code> 以 ERROR 级别记录，生产环境应接到 PagerDuty、值班 IM 或工单系统。
+      </p>
+      <p style="color: var(--muted); margin-top: 8px;">
+        常见触发：同一订单出现不同渠道交易号、重复收款、退款数量与金额不一致、退款重试耗尽、对账重试耗尽、强制关单后无法确认支付结果。P1 的处理原则是“人介入”，不是让系统继续静默重试。
+      </p>
     </div>
   </section>
 
