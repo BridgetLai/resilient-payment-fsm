@@ -32,6 +32,14 @@ spring:
 server:
   shutdown: graceful
 
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+    operations-sorter: method
+    tags-sorter: alpha
+  api-docs:
+    path: /v3/api-docs
+
 security:
   webhook-secret: ${WEBHOOK_SECRET:}
   manager-token: ${MANAGER_TOKEN:}
