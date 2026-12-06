@@ -12,7 +12,6 @@ import com.resilientpay.payment.domain.order.OrderState;
 import com.resilientpay.payment.domain.refund.RefundStatus;
 import com.resilientpay.payment.fsm.ActionType;
 import com.resilientpay.payment.fsm.FsmEngine;
-import com.resilientpay.payment.fsm.OrderTransitionTable;
 import com.resilientpay.payment.fsm.TransitionDecision;
 import com.resilientpay.payment.fsm.TransitionKind;
 import com.resilientpay.payment.fsm.TransitionOutcome;
@@ -110,6 +109,7 @@ public class PaymentPipeline {
             DistributedLock lock,
             OrderRepository orders,
             OrderMapper mapper,
+            FsmEngine engine,
             AuditService audits,
             InventoryService inventory,
             OutboxService outbox,
@@ -126,6 +126,7 @@ public class PaymentPipeline {
         this.lock = Objects.requireNonNull(lock, "lock");
         this.orders = Objects.requireNonNull(orders, "orders");
         this.mapper = Objects.requireNonNull(mapper, "mapper");
+        this.engine = Objects.requireNonNull(engine, "engine");
         this.audits = Objects.requireNonNull(audits, "audits");
         this.inventory = Objects.requireNonNull(inventory, "inventory");
         this.outbox = Objects.requireNonNull(outbox, "outbox");
@@ -140,7 +141,6 @@ public class PaymentPipeline {
         this.idempotencyFilter = Objects.requireNonNull(idempotencyFilter, "idempotencyFilter");
         this.refundCooldownFilter =
                 Objects.requireNonNull(refundCooldownFilter, "refundCooldownFilter");
-        this.engine = new FsmEngine(new OrderTransitionTable().build());
         this.transactions =
                 new TransactionTemplate(
                         Objects.requireNonNull(transactionManager, "transactionManager"));
