@@ -13,7 +13,7 @@ Status legend:
 - `GAP` — no test, or the code path does not exist yet.
 
 Coverage in this file is **decision-level** unless the row says otherwise. Pipeline, HTTP, and
-scheduler integration are tracked in §5. Current suite: 267 tests.
+scheduler integration are tracked in §5. Current suite: 275 tests.
 
 ---
 
@@ -130,7 +130,8 @@ The integration layers now have executable tests:
 4. `CloseOrderProcessor` — `OutboxProcessorTest` (confirmed close, `ALREADY_PAID`, `NEEDS_QUERY`,
    ambiguous results never refund blindly).
 5. Gateway outbox — `OutboxProcessorTest` (after-commit first attempt, backoff, dead letter,
-   task-specific exhaustion, inventory command acknowledgement).
+   task-specific exhaustion, external inventory port delivery, retry backoff, dead letter, and
+   per-order command ordering).
 6. Reconciliation schedulers — `SchedulerTest` (stale scanner, reservation reaper, duplicate
    payment by basket).
 7. Webhook controller — `WebhookControllerTest` (signature, replay, duplicate 200, unknown order
