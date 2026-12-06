@@ -284,6 +284,58 @@
     font-size: 0.82rem;
   }
 
+  table.matrix {
+    table-layout: auto;
+    min-width: 1080px;
+    font-size: 0.72rem;
+  }
+
+  table.matrix th,
+  table.matrix td {
+    padding: 7px 8px;
+    overflow-wrap: normal;
+  }
+
+  table.matrix th:first-child { min-width: 128px; }
+
+  table.matrix.refund-matrix th:first-child { min-width: 172px; }
+
+  table.matrix tbody th { white-space: nowrap; }
+
+  .glossary {
+    display: grid;
+    gap: 14px;
+  }
+
+  .glossary div {
+    display: grid;
+    grid-template-columns: 190px 1fr;
+    gap: 14px;
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
+  }
+
+  .glossary div:first-child { border-top: 0; padding-top: 0; }
+
+  .glossary dt {
+    font-family: var(--mono);
+    font-size: 0.8rem;
+    color: var(--blue);
+    font-weight: 600;
+    line-height: 1.45;
+  }
+
+  .glossary dd {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.92rem;
+    line-height: 1.6;
+  }
+
+  @media (max-width: 760px) {
+    .glossary div { grid-template-columns: 1fr; gap: 4px; }
+  }
+
   th, td {
     padding: 9px 10px;
     border-bottom: 1px solid var(--line);
@@ -538,7 +590,7 @@
         <text class="edge-label" x="220" y="112">PAY_SUCCESS · match</text>
 
         <path class="edge blue" marker-end="url(#arrow-blue)" d="M190,175 C240,175 265,160 300,150"/>
-        <text class="edge-label" x="212" y="192">PAY_SUCCESS · mismatch</text>
+        <text class="edge-label" x="205" y="210">PAY_SUCCESS · mismatch</text>
 
         <path class="edge" marker-end="url(#arrow-muted)" d="M115,196 L115,285"/>
         <text class="edge-label" x="124" y="244">PAY_FAILED</text>
@@ -547,10 +599,10 @@
         <text class="edge-label" x="395" y="100">FORCE_CLOSE · manager</text>
 
         <path class="edge blue" marker-end="url(#arrow-blue)" d="M190,181 C360,196 470,176 640,162"/>
-        <text class="edge-label" x="390" y="203">MANUAL_CANCEL · confirmed unpaid</text>
+        <text class="edge-label" x="380" y="225">MANUAL_CANCEL · confirmed unpaid</text>
 
         <path class="edge blue" marker-end="url(#arrow-blue)" d="M190,195 C360,245 470,252 640,258"/>
-        <text class="edge-label" x="380" y="258">EXPIRE / STATUS_CHECK · unpaid</text>
+        <text class="edge-label" x="380" y="278">EXPIRE / STATUS_CHECK · unpaid</text>
 
         <path class="edge retry" marker-end="url(#arrow-amber)" d="M70,285 C55,255 55,225 70,196"/>
         <text class="edge-label amber" x="8" y="248">RETRY_PAYMENT</text>
@@ -565,7 +617,7 @@
         <text class="edge-label red" x="770" y="316">reconcile paid</text>
 
         <path class="edge retry" marker-end="url(#arrow-amber)" d="M715,35 C735,10 775,10 790,35"/>
-        <text class="edge-label amber" x="724" y="18">reconcile clears</text>
+        <text class="edge-label amber" x="795" y="20">reconcile clears</text>
 
         <path class="edge retry" marker-end="url(#arrow-amber)" d="M715,281 C735,306 775,306 790,281"/>
         <text class="edge-label amber" x="724" y="322">reconcile clears</text>
@@ -574,7 +626,6 @@
         <text class="edge-label" x="500" y="285">RESOLVE_MISMATCH · approval</text>
 
         <text class="edge-label red" x="300" y="22">PAID + FORCE_CLOSE → reject</text>
-        <text class="edge-label" x="300" y="118">PAID + PAY_FAILED → P1 alert</text>
       </svg>
       <figcaption>
         Payment side. A missing or rejected pair never changes state: <code class="inline">PAID + FORCE_CLOSE</code>
@@ -629,7 +680,7 @@
         <text class="edge-label green" x="385" y="103">settle full · qty 0</text>
 
         <path class="edge manual" marker-end="url(#r-arrow-violet)" d="M190,190 C250,238 300,268 360,283"/>
-        <text class="edge-label" x="205" y="244">invariant break / reject / exhausted</text>
+        <text class="edge-label" x="205" y="244">reject / exhausted / invariant</text>
 
         <path class="edge accepted" marker-end="url(#r-arrow-green)" d="M220,282 C370,282 520,224 650,180"/>
         <text class="edge-label green" x="380" y="270">settled = paid</text>
@@ -638,10 +689,10 @@
         <text class="edge-label" x="235" y="316">partial / mismatch / reject</text>
 
         <path class="edge manual" marker-end="url(#r-arrow-violet)" d="M500,260 C500,222 460,198 420,181"/>
-        <text class="edge-label" x="505" y="230">manual completed · amount remains</text>
+        <text class="edge-label" x="505" y="230">manual · partial</text>
 
         <path class="edge manual" marker-end="url(#r-arrow-violet)" d="M520,260 C580,222 620,196 650,181"/>
-        <text class="edge-label" x="535" y="222">manual completed · full</text>
+        <text class="edge-label" x="535" y="222">manual · full</text>
 
         <path class="edge retry" marker-end="url(#r-arrow-amber)" d="M40,150 C18,124 18,96 40,74"/>
         <text class="edge-label amber" x="4" y="120">retryable</text>
@@ -674,7 +725,7 @@
       <span class="l-none">undefined → reject</span>
     </div>
     <div class="table-wrap">
-      <table>
+      <table class="matrix">
         <thead>
           <tr>
             <th>State</th>
@@ -786,7 +837,7 @@
       <p>Initiation is allowed only from a settled payment state. Settlement is decided by the remaining in-flight refunds, the settled amount, and the item quantities.</p>
     </div>
     <div class="table-wrap">
-      <table>
+      <table class="matrix refund-matrix">
         <thead>
           <tr>
             <th>State</th>
@@ -899,6 +950,56 @@
         </div>
       </div>
     </div>
+
+    <div class="card">
+      <div class="section-head" style="margin-bottom: 14px;">
+        <div class="eyebrow">中文解释 · 生产环境对应</div>
+        <h3>这些英文缩写到底是什么意思</h3>
+      </div>
+      <dl class="glossary">
+        <div>
+          <dt>PSP（支付服务商）</dt>
+          <dd>替商户处理收款的第三方机构，例如微信支付、支付宝、银联、京东支付。生产环境里“支付方”通常就是 PSP。</dd>
+        </div>
+        <div>
+          <dt>HMAC key（共享签名密钥）</dt>
+          <dd>商户和支付方事先约定的一串秘密字符串。双方用同一把密钥对报文计算 HMAC-SHA256，结果一致就说明报文没有被篡改，而且确实来自持有这把密钥的一方。</dd>
+        </div>
+        <div>
+          <dt>RSA 公钥 / 私钥</dt>
+          <dd>非对称签名方式。支付方用私钥签名，商户用支付方提供的公钥验签；商户不需要保存对方的私钥，适合跨公司对接。</dd>
+        </div>
+        <div>
+          <dt>NTP 对时（网络时间协议）</dt>
+          <dd>让服务器时钟和标准时间保持一致。如果两边时间差太大，合法请求会被时间戳窗口误拒；时间窗口失准也会让重放攻击更容易成功。</dd>
+        </div>
+        <div>
+          <dt>nonce（一次性随机数）</dt>
+          <dd>每个请求唯一的一串随机值。服务端把它记录一段时间；同一个 nonce 第二次出现就当作重放，直接拒绝。</dd>
+        </div>
+        <div>
+          <dt>Redis SET NX EX</dt>
+          <dd>Redis 的原子命令：键不存在时才写入，并设置过期时间。用来“抢占” nonce，多个实例同时处理也不会重复接受同一个请求。</dd>
+        </div>
+        <div>
+          <dt>密钥轮换 / X-Key-Id</dt>
+          <dd>定期更换签名密钥；<code class="inline">X-Key-Id</code> 告诉对方这次签名用的是哪一把密钥，换钥期间新旧密钥可以并存，不会中断回调。</dd>
+        </div>
+        <div>
+          <dt>secret manager（密钥管理系统）</dt>
+          <dd>集中保存密钥的服务，例如 Vault、云厂商 KMS。生产环境不要把密钥写进代码、配置文件或镜像。</dd>
+        </div>
+        <div>
+          <dt>TLS / HTTPS</dt>
+          <dd>加密传输通道，防止请求在公网传输时被窃听或篡改。签名解决“内容是否可信”，TLS 解决“传输是否保密”。</dd>
+        </div>
+        <div>
+          <dt>IP allowlist（IP 白名单）</dt>
+          <dd>只允许支付方固定的出口 IP 访问 webhook。它是签名之外的附加防线，不能替代签名校验。</dd>
+        </div>
+      </dl>
+    </div>
+
     <div class="callout">
       These headers are for <em>gateway-to-merchant</em> webhooks. POS/ops callers use the signed bearer token instead;
       internal callers use <code class="inline">X-Internal-Token</code>.
