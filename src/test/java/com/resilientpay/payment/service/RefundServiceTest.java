@@ -9,6 +9,7 @@ import com.resilientpay.payment.domain.context.RefundEventPayload;
 import com.resilientpay.payment.domain.money.Money;
 import com.resilientpay.payment.domain.order.OrderEvent;
 import com.resilientpay.payment.domain.order.OrderState;
+import com.resilientpay.payment.domain.refund.RefundFailureKind;
 import com.resilientpay.payment.domain.refund.RefundSnapshot;
 import com.resilientpay.payment.domain.refund.RefundStatus;
 import com.resilientpay.payment.persistence.OrderFixtures;
@@ -263,7 +264,12 @@ class RefundServiceTest extends AbstractIntegrationTest {
 
         // When
         TransitionResult result =
-                refunds.onRefundCallback(failure(fixture.order(), fixture.refundId(), "00006"));
+                refunds.onRefundCallback(
+                        failure(
+                                fixture.order(),
+                                fixture.refundId(),
+                                "00006",
+                                RefundFailureKind.RETRYABLE));
 
         // Then
         assertThat(result.status()).isEqualTo(OrderState.REFUNDING);
@@ -279,13 +285,45 @@ class RefundServiceTest extends AbstractIntegrationTest {
 
         // When
         TransitionResult result =
-                refunds.onRefundCallback(failure(fixture.order(), fixture.refundId(), "00002"));
+                refunds.onRefundCallback(
+                        failure(
+                                fixture.order(),
+                                fixture.refundId(),
+                                "00002",
+                                RefundFailureKind.NON_RETRYABLE));
 
         // Then
         assertThat(result.status()).isEqualTo(OrderState.REFUND_MANUAL_REQUIRED);
         RefundOrderEntity rejected = refundRows.findByRefundId(fixture.refundId()).orElseThrow();
         assertThat(rejected.getStatus()).isEqualTo(RefundStatus.REFUND_REJECTED);
         assertThat(rejected.getFailureCode()).isEqualTo("00002");
+    }
+
+    @Test
+    void rule14_failureKindDrivesRetryabilityInsteadOfVendorCode() {
+        // Given
+        SeededRefund retryable = refundingOrderWithItemRefund();
+        SeededRefund nonRetryable = refundingOrderWithItemRefund();
+
+        // When
+        TransitionResult retry =
+                refunds.onRefundCallback(
+                        failure(
+                                retryable.order(),
+                                retryable.refundId(),
+                                "00002",
+                                RefundFailureKind.RETRYABLE));
+        TransitionResult manual =
+                refunds.onRefundCallback(
+                        failure(
+                                nonRetryable.order(),
+                                nonRetryable.refundId(),
+                                "00006",
+                                RefundFailureKind.NON_RETRYABLE));
+
+        // Then
+        assertThat(retry.status()).isEqualTo(OrderState.REFUNDING);
+        assertThat(manual.status()).isEqualTo(OrderState.REFUND_MANUAL_REQUIRED);
     }
 
     @Test
@@ -406,7 +444,11 @@ class RefundServiceTest extends AbstractIntegrationTest {
                 Instant.now());
     }
 
-    private RefundEventPayload failure(OrderEntity order, String refundId, String failureCode) {
+    private RefundEventPayload failure(
+            OrderEntity order,
+            String refundId,
+            String failureCode,
+            RefundFailureKind failureKind) {
         return new RefundEventPayload(
                 UUID.randomUUID().toString(),
                 OrderEvent.REFUND_CALLBACK_FAILED,
@@ -415,7 +457,8 @@ class RefundServiceTest extends AbstractIntegrationTest {
                 refundId,
                 null,
                 failureCode,
-                Instant.now());
+                Instant.now(),
+                failureKind);
     }
 
     private List<OutboxEventEntity> refundTasks(OrderEntity order) {

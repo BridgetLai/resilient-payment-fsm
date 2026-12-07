@@ -341,11 +341,14 @@ gets 5xx.
   "refundId": "RF-20261203-0001",
   "settledAmount": {"currency": "CNY", "amountMinor": 4800},
   "failureCode": null,
-  "settledAt": "2026-12-03T10:25:00Z"
+  "settledAt": "2026-12-03T10:25:00Z",
+  "failureKind": null
 }
 ```
 
-`eventType` is `REFUND_CALLBACK_SUCCESS` or `REFUND_CALLBACK_FAILED`.
+`eventType` is `REFUND_CALLBACK_SUCCESS` or `REFUND_CALLBACK_FAILED`. For a failure callback, the
+channel adapter sets `failureKind` to `RETRYABLE` or `NON_RETRYABLE`; a missing classification is
+treated as non-retryable and goes to manual resolution.
 
 Unknown `refundId` or mismatched amount returns 200, stores the callback, and raises a P1 alert.
 

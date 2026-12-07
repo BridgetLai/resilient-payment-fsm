@@ -1,5 +1,6 @@
-package com.resilientpay.payment.gateway;
+package com.resilientpay.payment.channel.jdpay;
 
+import com.resilientpay.payment.domain.refund.RefundFailureKind;
 import com.resilientpay.payment.gateway.GatewayCloseResult.CloseOutcome;
 import com.resilientpay.payment.gateway.GatewayRefundResult.RefundAcceptance;
 import java.util.HashMap;
@@ -81,6 +82,19 @@ public final class JdPayCodeMapper {
             return RefundAcceptance.RETRYABLE_FAILURE;
         }
         return RefundAcceptance.NON_RETRYABLE_REJECTION;
+    }
+
+    /**
+     * Maps a JD Pay refund failure code to the normalized retry classification.
+     *
+     * @param code provider business code
+     * @param message provider message, retained for diagnostics
+     * @return retryable or non-retryable classification
+     */
+    public static RefundFailureKind mapRefundFailureKind(String code, String message) {
+        return mapRefundCode(code, message) == RefundAcceptance.NON_RETRYABLE_REJECTION
+                ? RefundFailureKind.NON_RETRYABLE
+                : RefundFailureKind.RETRYABLE;
     }
 
     private static Map<String, CloseOutcome> closeCodes() {

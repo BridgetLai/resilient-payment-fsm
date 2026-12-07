@@ -896,6 +896,11 @@ components:
           type: string
           format: date-time
           nullable: true
+        failureKind:
+          type: string
+          enum: [RETRYABLE, NON_RETRYABLE]
+          nullable: true
+          description: Normalized by the channel adapter; absent means non-retryable.
 
     WebhookAck:
       type: object

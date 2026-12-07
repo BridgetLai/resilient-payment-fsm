@@ -10,8 +10,10 @@ import static com.resilientpay.payment.gateway.GatewayRefundResult.RefundAccepta
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.resilientpay.payment.channel.jdpay.JdPayCodeMapper;
 import com.resilientpay.payment.config.GatewayProperties;
 import com.resilientpay.payment.domain.order.ObservationStatus;
+import com.resilientpay.payment.domain.refund.RefundFailureKind;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -89,6 +91,12 @@ class GatewayTest {
                 .isEqualTo(NON_RETRYABLE_REJECTION);
         assertThat(JdPayCodeMapper.mapRefundCode("00006", ""))
                 .isEqualTo(GatewayRefundResult.RefundAcceptance.RETRYABLE_FAILURE);
+        assertThat(JdPayCodeMapper.mapRefundFailureKind("00006", ""))
+                .isEqualTo(RefundFailureKind.RETRYABLE);
+        assertThat(JdPayCodeMapper.mapRefundFailureKind("00002", ""))
+                .isEqualTo(RefundFailureKind.NON_RETRYABLE);
+        assertThat(JdPayCodeMapper.mapRefundFailureKind("VENDOR-NEW-CODE", ""))
+                .isEqualTo(RefundFailureKind.NON_RETRYABLE);
         assertThat(JdPayCodeMapper.mapRefundCode("VENDOR-NEW-CODE", ""))
                 .isEqualTo(NON_RETRYABLE_REJECTION);
     }

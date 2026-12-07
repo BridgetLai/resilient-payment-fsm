@@ -7,8 +7,7 @@ import com.resilientpay.payment.domain.order.OrderEvent;
 import com.resilientpay.payment.domain.order.OrderItemSnapshot;
 import com.resilientpay.payment.domain.order.OrderState;
 import com.resilientpay.payment.domain.refund.RefundSnapshot;
-import com.resilientpay.payment.gateway.GatewayRefundResult.RefundAcceptance;
-import com.resilientpay.payment.gateway.JdPayCodeMapper;
+import com.resilientpay.payment.domain.refund.RefundFailureKind;
 import com.resilientpay.payment.persistence.entity.OrderEntity;
 import com.resilientpay.payment.persistence.entity.OrderItemEntity;
 import com.resilientpay.payment.persistence.entity.RefundOrderEntity;
@@ -85,7 +84,8 @@ public class RefundService {
                         refundId,
                         null,
                         failureCode,
-                        clock.instant());
+                        clock.instant(),
+                        RefundFailureKind.NON_RETRYABLE);
         return dispatch(
                 TriggerCommand.forRefund(
                         event,
@@ -288,11 +288,11 @@ public class RefundService {
             return OrderEvent.REFUND_CALLBACK_SUCCESS;
         }
         if (payload.eventType() == OrderEvent.REFUND_CALLBACK_FAILED) {
-            RefundAcceptance acceptance =
-                    JdPayCodeMapper.mapRefundCode(payload.failureCode(), null);
-            return acceptance == RefundAcceptance.NON_RETRYABLE_REJECTION
-                    ? OrderEvent.REFUND_REJECTED
-                    : OrderEvent.REFUND_CALLBACK_FAILED;
+            // The channel adapter classifies the vendor code before it reaches the core. A missing
+            // classification fails safe to manual handling rather than retrying forever.
+            return payload.failureKind() == RefundFailureKind.RETRYABLE
+                    ? OrderEvent.REFUND_CALLBACK_FAILED
+                    : OrderEvent.REFUND_REJECTED;
         }
         throw new IllegalArgumentException(
                 "Unsupported refund callback event: " + payload.eventType());
