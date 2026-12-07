@@ -314,6 +314,9 @@
 
   table.matrix.refund-matrix th:first-child { min-width: 172px; }
 
+  table.matrix.unified-matrix { min-width: 1820px; font-size: 0.66rem; }
+  table.matrix.unified-matrix th:first-child { min-width: 176px; }
+
   table.matrix tbody th { white-space: nowrap; }
 
   .glossary {
@@ -890,8 +893,8 @@
   <section>
     <div class="section-head">
       <div class="eyebrow">Transition matrix</div>
-      <h2>Payment matrix</h2>
-      <p>Rows are current states, columns are events. A cell shows the target state, <span class="same">=</span> for a same-state decision, <span class="reject">✕</span> for an explicit rejection, or <span class="none">·</span> when the pair is undefined and therefore rejected.</p>
+      <h2>Unified state × event matrix</h2>
+      <p>One row per state, one column per event. <span class="same">=</span> is a same-state decision, <span class="reject">✕</span> is an explicit reject row, and <span class="none">·</span> means no row is registered so the engine returns <code class="inline">REJECT / UNSUPPORTED</code>. A <span class="same">+ P1</span> cell keeps the state and raises an operations alert.</p>
     </div>
     <div class="legend">
       <span class="l-move">target state</span>
@@ -899,194 +902,239 @@
       <span class="l-reject">explicit reject</span>
       <span class="l-none">undefined → reject</span>
     </div>
+    <p style="font-family: var(--mono); font-size: 10.5px; color: var(--muted);">Scroll horizontally to see all 15 event columns →</p>
     <div class="table-wrap">
-      <table class="matrix">
+      <table class="matrix unified-matrix">
         <thead>
           <tr>
             <th>State</th>
-            <th>PAY_SUCCESS</th>
-            <th>PAY_FAILED</th>
-            <th>EXPIRE</th>
-            <th>MANUAL_CANCEL</th>
-            <th>FORCE_CLOSE</th>
-            <th>RETRY_PAYMENT</th>
-            <th>RESOLVE_MISMATCH</th>
-            <th>STATUS_CHECK</th>
-            <th>RECONCILE</th>
+            <th title="PAY_SUCCESS">PAY_OK</th><th title="PAY_FAILED">PAY_FAIL</th><th title="EXPIRE">EXPIRE</th><th title="MANUAL_CANCEL">CANCEL</th><th title="FORCE_CLOSE">FORCE</th><th title="RETRY_PAYMENT">RETRY</th><th title="RESOLVE_MISMATCH">RESOLVE</th><th title="APPLY_ITEM_REFUND">ITEM_REF</th><th title="REFUND_CALLBACK_SUCCESS">RF_OK</th><th title="REFUND_CALLBACK_FAILED">RF_FAIL</th><th title="REFUND_REJECTED">RF_REJ</th><th title="REFUND_FAILED_EXHAUSTED">RF_EXH</th><th title="MANUAL_REFUND_RESOLVED">MANUAL</th><th title="STATUS_CHECK">STATUS</th><th title="RECONCILE_CONFIRMED_UNPAID">RECON</th>
           </tr>
         </thead>
         <tbody>
           <tr>
             <th>PAYING</th>
-            <td><span class="stack move">PAID</span><span class="stack same">AMOUNT_MISMATCH</span><span class="guard">amount match / mismatch</span></td>
-            <td class="move">PAY_FAILED</td>
-            <td><span class="stack move">EXPIRED</span><span class="stack move">PAID / AMOUNT_MISMATCH</span><span class="guard">unpaid / paid observation</span></td>
-            <td><span class="stack move">CLOSED</span><span class="stack move">PAID / AMOUNT_MISMATCH</span><span class="stack same">= retryable</span><span class="guard">gateway observation</span></td>
+            <td><span class="move">PAID</span><span class="same">MISMATCH</span><span class="guard">amount match / mismatch</span></td>
+            <td><span class="move">PAY_FAILED</span></td>
+            <td><span class="move">EXPIRED</span><span class="move">PAID / MISMATCH</span><span class="guard">unpaid / paid observation</span></td>
+            <td><span class="move">CLOSED</span><span class="move">PAID / MISMATCH</span><span class="same">= retry</span><span class="guard">gateway observation</span></td>
             <td><span class="move">FORCE_CLOSED</span><span class="guard">manager override</span></td>
-            <td class="none">·</td>
-            <td class="none">·</td>
-            <td><span class="stack move">PAID</span><span class="stack same">AMOUNT_MISMATCH</span><span class="stack move">EXPIRED</span></td>
-            <td class="none">·</td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="reject">✕</span></td>
+            <td><span class="same">= + P1</span><span class="guard">orphan refund</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="move">PAID</span><span class="same">MISMATCH</span><span class="move">EXPIRED</span></td>
+            <td><span class="none">·</span></td>
           </tr>
-          <tr>
+<tr>
             <th>PAID</th>
-            <td><span class="stack same">= same TxID</span><span class="stack same">PAID + P1</span><span class="guard">different TxID = invariant alert</span></td>
-            <td><span class="same">PAID + P1</span><span class="guard">anomaly, no state change</span></td>
-            <td class="none">·</td>
-            <td class="none">·</td>
-            <td class="reject">✕</td>
-            <td class="none">·</td>
-            <td class="none">·</td>
-            <td class="none">·</td>
-            <td class="none">·</td>
+            <td><span class="same">= same TxID</span><span class="same">PAID + P1</span><span class="guard">different TxID</span></td>
+            <td><span class="same">PAID + P1</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="reject">✕</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="move">REFUNDING</span><span class="guard">qty + money guards</span></td>
+            <td><span class="same">= settled</span><span class="same">= + P1</span><span class="guard">unknown refundId</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
           </tr>
-          <tr>
+<tr>
             <th>AMOUNT_MISMATCH</th>
-            <td class="same">=</td>
-            <td class="none">·</td>
-            <td class="none">·</td>
-            <td class="none">·</td>
-            <td class="reject">✕</td>
-            <td class="none">·</td>
-            <td><span class="move">ABNORMAL_REFUNDING</span><span class="guard">approval recorded</span></td>
-            <td class="none">·</td>
-            <td class="none">·</td>
+            <td><span class="same">=</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="reject">✕</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="move">ABN_REF</span><span class="guard">approval recorded</span></td>
+            <td><span class="reject">✕</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
           </tr>
-          <tr>
+<tr>
             <th>PAY_FAILED</th>
-            <td class="move">ABNORMAL_REFUNDING</td>
-            <td class="same">=</td>
-            <td><span class="move">EXPIRED</span><span class="guard">window elapsed; query if unreachable</span></td>
-            <td><span class="stack move">CLOSED</span><span class="stack move">PAID / AMOUNT_MISMATCH</span><span class="stack same">= retryable</span></td>
-            <td class="reject">✕</td>
-            <td><span class="move">PAYING</span><span class="guard">parity row; this gateway never emits it</span></td>
-            <td class="none">·</td>
-            <td class="none">·</td>
-            <td class="none">·</td>
+            <td><span class="move">ABN_REF</span></td>
+            <td><span class="same">=</span></td>
+            <td><span class="move">EXPIRED</span><span class="move">EXPIRED + reconcile</span><span class="guard">window / unreachable</span></td>
+            <td><span class="move">CLOSED</span><span class="move">PAID / MISMATCH</span><span class="same">= retry</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="move">PAYING</span><span class="guard">parity row; gateway never emits it</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="reject">✕</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
           </tr>
-          <tr>
+<tr>
             <th>CLOSED</th>
-            <td class="move">ABNORMAL_REFUNDING</td>
-            <td class="same">=</td>
-            <td class="none">·</td>
-            <td class="none">·</td>
-            <td class="reject">✕</td>
-            <td class="none">·</td>
-            <td class="none">·</td>
-            <td class="none">·</td>
-            <td class="none">·</td>
+            <td><span class="move">ABN_REF</span></td>
+            <td><span class="same">=</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="reject">✕</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
           </tr>
-          <tr>
+<tr>
             <th>EXPIRED</th>
-            <td class="move">ABNORMAL_REFUNDING</td>
-            <td class="same">=</td>
-            <td class="none">·</td>
-            <td class="none">·</td>
-            <td class="reject">✕</td>
-            <td class="none">·</td>
-            <td class="none">·</td>
-            <td><span class="stack move">ABNORMAL_REFUNDING</span><span class="stack same">= retryable / exhausted</span></td>
-            <td><span class="same">= clear flag</span><span class="guard">only CLOSED observation</span></td>
+            <td><span class="move">ABN_REF</span></td>
+            <td><span class="same">=</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="reject">✕</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="move">ABN_REF</span><span class="same">= retry / exhausted</span></td>
+            <td><span class="same">= clear flag</span><span class="guard">CLOSED observation only</span></td>
           </tr>
-          <tr>
+<tr>
             <th>FORCE_CLOSED</th>
-            <td class="move">ABNORMAL_REFUNDING</td>
-            <td class="same">=</td>
-            <td class="none">·</td>
-            <td class="none">·</td>
-            <td class="reject">✕</td>
-            <td class="none">·</td>
-            <td class="none">·</td>
-            <td><span class="stack move">ABNORMAL_REFUNDING</span><span class="stack same">= retryable / exhausted</span></td>
+            <td><span class="move">ABN_REF</span></td>
+            <td><span class="same">=</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="reject">✕</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="move">ABN_REF</span><span class="same">= retry / exhausted</span></td>
             <td><span class="same">= clear flag</span></td>
           </tr>
-        </tbody>
-      </table>
-    </div>
-  </section>
-
-  <section>
-    <div class="section-head">
-      <div class="eyebrow">Transition matrix</div>
-      <h2>Refund matrix</h2>
-      <p>Initiation is allowed only from a settled payment state. Settlement is decided by the remaining in-flight refunds, the settled amount, and the item quantities.</p>
-    </div>
-    <div class="table-wrap">
-      <table class="matrix refund-matrix">
-        <thead>
-          <tr>
-            <th>State</th>
-            <th>APPLY_ITEM_REFUND</th>
-            <th>REFUND_SUCCESS</th>
-            <th>REFUND_FAILED</th>
-            <th>REFUND_REJECTED</th>
-            <th>REFUND_EXHAUSTED</th>
-            <th>MANUAL_RESOLVED</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <th>PAID</th>
-            <td><span class="move">REFUNDING</span><span class="guard">qty + money guards</span></td>
-            <td><span class="same">= settled duplicate</span><span class="guard">mismatch → P1</span></td>
-            <td class="none">·</td>
-            <td class="none">·</td>
-            <td class="none">·</td>
-            <td class="none">·</td>
-          </tr>
-          <tr>
-            <th>PARTIAL_REFUNDED</th>
-            <td><span class="move">REFUNDING</span><span class="guard">qty + money guards</span></td>
-            <td class="same">= settled duplicate</td>
-            <td class="none">·</td>
-            <td class="none">·</td>
-            <td class="none">·</td>
-            <td class="none">·</td>
-          </tr>
-          <tr>
-            <th>REFUNDING</th>
-            <td><span class="move">REFUNDING</span><span class="guard">another item</span></td>
-            <td><span class="stack same">= others in flight</span><span class="stack move">PARTIAL_REFUNDED</span><span class="stack move">FULL_REFUNDED</span><span class="stack move">REFUND_MANUAL_REQUIRED</span></td>
-            <td><span class="same">= retryable + backoff</span></td>
-            <td><span class="move">REFUND_MANUAL_REQUIRED</span></td>
-            <td><span class="move">REFUND_MANUAL_REQUIRED</span><span class="guard">retry ≥ 6</span></td>
-            <td class="none">·</td>
-          </tr>
-          <tr>
+<tr>
             <th>ABNORMAL_REFUNDING</th>
-            <td class="none">·</td>
-            <td><span class="stack move">FULL_REFUNDED</span><span class="stack move">REFUND_MANUAL_REQUIRED</span><span class="guard">settled = paid / otherwise</span></td>
-            <td><span class="same">= retryable + backoff</span></td>
-            <td><span class="move">REFUND_MANUAL_REQUIRED</span></td>
-            <td><span class="move">REFUND_MANUAL_REQUIRED</span></td>
-            <td class="none">·</td>
+            <td><span class="same">=</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="reject">✕</span></td>
+            <td><span class="move">FULL_REF</span><span class="move">MANUAL</span><span class="guard">settled = paid / otherwise</span></td>
+            <td><span class="same">= retry</span></td>
+            <td><span class="move">MANUAL</span></td>
+            <td><span class="move">MANUAL</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
           </tr>
-          <tr>
+<tr>
+            <th>REFUNDING</th>
+            <td><span class="same">=</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="reject">✕</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="move">REFUNDING</span><span class="guard">another item</span></td>
+            <td><span class="same">= others in flight</span><span class="move">PARTIAL_REF</span><span class="move">FULL_REF</span><span class="move">MANUAL</span></td>
+            <td><span class="same">= retry</span></td>
+            <td><span class="move">MANUAL</span></td>
+            <td><span class="move">MANUAL</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+          </tr>
+<tr>
+            <th>PARTIAL_REFUNDED</th>
+            <td><span class="same">=</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="reject">✕</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="move">REFUNDING</span></td>
+            <td><span class="same">= settled</span><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+          </tr>
+<tr>
             <th>FULL_REFUNDED</th>
-            <td class="none">·</td>
-            <td class="same">= settled duplicate</td>
-            <td class="none">·</td>
-            <td class="none">·</td>
-            <td class="none">·</td>
-            <td class="none">·</td>
+            <td><span class="same">=</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="reject">✕</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="reject">✕</span></td>
+            <td><span class="same">= settled</span><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
           </tr>
-          <tr>
+<tr>
             <th>REFUND_MANUAL_REQUIRED</th>
-            <td class="none">·</td>
-            <td><span class="same">= record + notify ops</span></td>
-            <td class="none">·</td>
-            <td class="none">·</td>
-            <td class="none">·</td>
-            <td><span class="stack move">FULL_REFUNDED</span><span class="stack move">PARTIAL_REFUNDED</span><span class="stack same">= write-off</span></td>
+            <td><span class="same">=</span></td>
+            <td><span class="same">=</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="reject">✕</span></td>
+            <td><span class="same">= record + notify</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="move">FULL_REF</span><span class="move">PARTIAL_REF</span><span class="same">= write-off</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
           </tr>
         </tbody>
       </table>
     </div>
     <div class="callout">
-      <strong>AMOUNT_MISMATCH is intentionally absent.</strong> Item refunds are rejected in that
-      state; resolve the mismatch with an approval first, which moves the order to
-      <code class="inline">ABNORMAL_REFUNDING</code> and refunds the actual paid amount. A refund
-      callback that arrives in <code class="inline">PAYING</code>,
+      <strong>AMOUNT_MISMATCH is intentionally not item-refundable.</strong> Resolve the mismatch
+      with an approval first; the order moves to <code class="inline">ABNORMAL_REFUNDING</code> and
+      refunds the actual paid amount. A refund callback in <code class="inline">PAYING</code>,
       <code class="inline">AMOUNT_MISMATCH</code>, or another pre-refund state is an anomaly: keep
       the state, store the callback for replay, audit it, and raise P1.
       <br><br>
