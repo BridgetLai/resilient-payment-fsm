@@ -274,14 +274,25 @@
   .flow-node.action { fill: var(--green-soft); stroke: var(--green); }
   .flow-node.reject { fill: var(--red-soft); stroke: var(--red); }
   .flow-node.decision { fill: var(--amber-soft); stroke: var(--amber); }
+  .flow-node.manual { fill: var(--violet-soft); stroke: var(--violet); }
   .flow-text { fill: var(--ink); font-family: var(--mono); font-size: 10.5px; font-weight: 600; }
   .flow-sub { fill: var(--muted); font-family: var(--mono); font-size: 8.8px; }
   .flow-edge { fill: none; stroke: var(--muted); stroke-width: 1.3; }
   .flow-edge.yes { stroke: var(--green); }
   .flow-edge.no { stroke: var(--red); }
+  .flow-edge.violet { stroke: var(--violet); }
   .flow-label { fill: var(--muted); font-family: var(--mono); font-size: 9px; }
   .flow-label.green { fill: var(--green); }
   .flow-label.red { fill: var(--red); }
+
+  .lane { fill: var(--surface-2); opacity: 0.45; }
+  .lane-label {
+    fill: var(--muted);
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
 
   .table-wrap {
     overflow-x: auto;
@@ -720,6 +731,100 @@
         常见触发：同一订单出现不同渠道交易号、重复收款、退款数量与金额不一致、退款重试耗尽、对账重试耗尽、强制关单后无法确认支付结果。P1 的处理原则是“人介入”，不是让系统继续静默重试。
       </p>
     </div>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <div class="eyebrow">Automatic reconciliation</div>
+      <h2>Orphan refund callbacks</h2>
+      <p>A refund callback that arrives before a local refund exists is stored, flagged with
+        <code class="inline">need_reconcile</code>, and raised as P1. A scheduled worker then
+        queries the gateway; only a confirmed payment and a matching refund create the external
+        refund record and hand the order to finance.</p>
+    </div>
+
+    <figure>
+      <div class="fig-title">Figure 4 — orphan refund reconciliation</div>
+      <svg viewBox="0 0 1200 620" role="img" aria-label="Swimlane: a refund callback in a pre-refund state is stored and flagged; a scheduled reconciliation worker queries payment and refund, records a matching external refund, and moves the order to manual review; finance resolves it.">
+        <defs>
+          <marker id="r-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--muted)"/></marker>
+          <marker id="r-arrow-green" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--green)"/></marker>
+          <marker id="r-arrow-violet" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--violet)"/></marker>
+        </defs>
+
+        <rect class="lane" x="0" y="20" width="1200" height="160" rx="14"/>
+        <rect class="lane" x="0" y="200" width="1200" height="200" rx="14"/>
+        <rect class="lane" x="0" y="420" width="1200" height="140" rx="14"/>
+        <text class="lane-label" x="22" y="44">Webhook path</text>
+        <text class="lane-label" x="22" y="224">Reconciliation worker · scheduled</text>
+        <text class="lane-label" x="22" y="444">Finance</text>
+
+        <rect class="flow-node reject" x="160" y="60" width="220" height="64" rx="9"/>
+        <text class="flow-text" x="270" y="87" text-anchor="middle">Refund callback</text>
+        <text class="flow-sub" x="270" y="103" text-anchor="middle">pre-refund state</text>
+
+        <rect class="flow-node" x="410" y="60" width="220" height="64" rx="9"/>
+        <text class="flow-text" x="520" y="87" text-anchor="middle">Verify + store</text>
+        <text class="flow-sub" x="520" y="103" text-anchor="middle">t_webhook_callback</text>
+
+        <rect class="flow-node reject" x="660" y="60" width="220" height="64" rx="9"/>
+        <text class="flow-text" x="770" y="87" text-anchor="middle">FSM anomaly</text>
+        <text class="flow-sub" x="770" y="103" text-anchor="middle">SET_RECONCILE + P1 + AUDIT</text>
+
+        <rect class="flow-node reject" x="910" y="60" width="220" height="64" rx="9"/>
+        <text class="flow-text" x="1020" y="87" text-anchor="middle">Outcome = ANOMALY</text>
+        <text class="flow-sub" x="1020" y="103" text-anchor="middle">callback retained</text>
+
+        <path class="flow-edge" marker-end="url(#r-arrow)" d="M380,92 L410,92"/>
+        <path class="flow-edge" marker-end="url(#r-arrow)" d="M630,92 L660,92"/>
+        <path class="flow-edge" marker-end="url(#r-arrow)" d="M880,92 L910,92"/>
+
+        <rect class="flow-node action" x="160" y="260" width="190" height="64" rx="9"/>
+        <text class="flow-text" x="255" y="287" text-anchor="middle">Sweep ANOMALY</text>
+        <text class="flow-sub" x="255" y="303" text-anchor="middle">refund callbacks</text>
+
+        <rect class="flow-node action" x="370" y="260" width="190" height="64" rx="9"/>
+        <text class="flow-text" x="465" y="287" text-anchor="middle">queryPayment</text>
+        <text class="flow-sub" x="465" y="303" text-anchor="middle">PAYING -&gt; PAID + match</text>
+
+        <rect class="flow-node action" x="580" y="260" width="190" height="64" rx="9"/>
+        <text class="flow-text" x="675" y="287" text-anchor="middle">queryRefund</text>
+        <text class="flow-sub" x="675" y="303" text-anchor="middle">MATCH + settled &lt;= paid</text>
+
+        <rect class="flow-node action" x="790" y="260" width="190" height="64" rx="9"/>
+        <text class="flow-text" x="885" y="287" text-anchor="middle">Create refund row</text>
+        <text class="flow-sub" x="885" y="303" text-anchor="middle">REFUND_SUCCESS</text>
+
+        <rect class="flow-node commit" x="1000" y="260" width="190" height="64" rx="9"/>
+        <text class="flow-text" x="1095" y="287" text-anchor="middle">RECONCILE_EXTERNAL_REFUND</text>
+        <text class="flow-sub" x="1095" y="303" text-anchor="middle">REF_MANUAL + need_reconcile + P1</text>
+
+        <path class="flow-edge green" marker-end="url(#r-arrow-green)" d="M350,292 L370,292"/>
+        <path class="flow-edge green" marker-end="url(#r-arrow-green)" d="M560,292 L580,292"/>
+        <path class="flow-edge green" marker-end="url(#r-arrow-green)" d="M770,292 L790,292"/>
+        <path class="flow-edge green" marker-end="url(#r-arrow-green)" d="M980,292 L1000,292"/>
+
+        <rect class="flow-node manual" x="300" y="450" width="300" height="64" rx="9"/>
+        <text class="flow-text" x="450" y="477" text-anchor="middle">Finance resolves</text>
+        <text class="flow-sub" x="450" y="493" text-anchor="middle">MANUAL_REFUND_RESOLVED</text>
+
+        <rect class="flow-node start" x="700" y="450" width="300" height="64" rx="9"/>
+        <text class="flow-text" x="850" y="477" text-anchor="middle">FULL_REFUNDED / PARTIAL_REFUNDED</text>
+        <text class="flow-sub" x="850" y="493" text-anchor="middle">terminal for the refund</text>
+
+        <path class="flow-edge violet" marker-end="url(#r-arrow-violet)" d="M600,482 L700,482"/>
+        <path class="flow-edge violet" stroke-dasharray="5 4" marker-end="url(#r-arrow-violet)" d="M1095,324 C1095,390 450,390 450,450"/>
+        <text class="flow-label" x="680" y="388">manual hand-off</text>
+
+        <text class="flow-label red" x="160" y="540">Any failed check: keep the callback ANOMALY, keep need_reconcile, raise P1; do not create a refund.</text>
+      </svg>
+      <figcaption>
+        The webhook path never invents a payment or a refund. The scheduled worker establishes a
+        missing payment fact with <code class="inline">queryPayment</code>, requires a matching
+        <code class="inline">queryRefund</code> result, records the external refund, and hands the
+        order to finance. Any mismatch leaves the callback in the manual reconciliation queue.
+      </figcaption>
+    </figure>
   </section>
 
   <section>
