@@ -58,6 +58,11 @@ gateway:
 Adding a channel means adding an adapter bean and its configuration; the FSM, payment pipeline, and
 outbox do not change. The demo profile uses `FakePaymentGateway` as the default adapter.
 
+Webhook callbacks are routed by channel path: `/api/v1/webhooks/{channel}/pay` and
+`/api/v1/webhooks/{channel}/refund`. A channel implements `WebhookAdapter` for its header names,
+canonical string, signature verification, and payload mapping; the controller receives normalized
+payloads only. The legacy `/pay` and `/refund` paths use the default channel.
+
 ## Build and test
 
 ```bash

@@ -16,6 +16,7 @@ import com.resilientpay.payment.security.ReplayRejectedException;
 import com.resilientpay.payment.security.SignatureVerificationException;
 import com.resilientpay.payment.service.PaymentPipeline;
 import com.resilientpay.payment.service.UnauthorizedException;
+import com.resilientpay.payment.webhook.UnknownWebhookChannelException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -81,6 +82,12 @@ public class GlobalExceptionHandler {
     @ExceptionHandler({NoHandlerFoundException.class, NoResourceFoundException.class})
     ResponseEntity<ApiError> noHandler(Exception ex, HttpServletRequest request) {
         return error(HttpStatus.NOT_FOUND, "NOT_FOUND", "Resource not found", null, request);
+    }
+
+    @ExceptionHandler(UnknownWebhookChannelException.class)
+    ResponseEntity<ApiError> unknownWebhookChannel(
+            UnknownWebhookChannelException ex, HttpServletRequest request) {
+        return error(HttpStatus.NOT_FOUND, "NOT_FOUND", ex.getMessage(), null, request);
     }
 
     @ExceptionHandler(OrderNotFoundException.class)

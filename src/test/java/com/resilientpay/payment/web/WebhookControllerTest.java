@@ -65,7 +65,30 @@ class WebhookControllerTest extends AbstractIntegrationTest {
                         payRequest("{\"eventId\":\"evt-nohdr\",\"eventType\":\"PAY_SUCCESS\"}")
                                 .header("Content-Type", "application/json"))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+                .andExpect(jsonPath("$.code").value("SIGNATURE_INVALID"));
+    }
+
+    @Test
+    void channelPathRoutesToTheDefaultWebhookAdapter() throws Exception {
+        // Given
+        OrderEntity order = seedOrder(OrderState.PAYING, ORDER_AMOUNT_MINOR);
+        String body = payBody("evt-channel", order.getOrderNo(), order.getChannelTxId());
+
+        // When / Then
+        mockMvc.perform(signed(payRequest("/api/v1/webhooks/default/pay", body), body, null))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.received").value(true));
+
+        assertThat(reload(order).getStatus()).isEqualTo(OrderState.PAID);
+    }
+
+    @Test
+    void unknownWebhookChannelIs404() throws Exception {
+        mockMvc.perform(
+                        post("/api/v1/webhooks/unknown/pay")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{}"))
+                .andExpect(status().isNotFound());
     }
 
     @Test
@@ -154,7 +177,11 @@ class WebhookControllerTest extends AbstractIntegrationTest {
     }
 
     private MockHttpServletRequestBuilder payRequest(String body) {
-        return post("/api/v1/webhooks/pay")
+        return payRequest("/api/v1/webhooks/pay", body);
+    }
+
+    private MockHttpServletRequestBuilder payRequest(String path, String body) {
+        return post(path)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body.getBytes(StandardCharsets.UTF_8));
     }

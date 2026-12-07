@@ -1,25 +1,24 @@
 package com.resilientpay.payment.web;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.resilientpay.payment.config.GatewayProperties;
 import com.resilientpay.payment.domain.context.PaymentEventPayload;
 import com.resilientpay.payment.domain.context.RefundEventPayload;
 import com.resilientpay.payment.domain.order.OrderEvent;
 import com.resilientpay.payment.fsm.TransitionKind;
 import com.resilientpay.payment.fsm.TransitionOutcome;
-import com.resilientpay.payment.security.WebhookHeaders;
-import com.resilientpay.payment.security.WebhookVerificationService;
 import com.resilientpay.payment.service.OrderNotFoundException;
 import com.resilientpay.payment.service.PaymentService;
 import com.resilientpay.payment.service.RefundService;
 import com.resilientpay.payment.service.TransitionResult;
 import com.resilientpay.payment.service.WebhookCallbackService;
-import java.io.IOException;
+import com.resilientpay.payment.webhook.WebhookAdapter;
+import com.resilientpay.payment.webhook.WebhookAdapterRegistry;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.Objects;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -27,11 +26,12 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Signed payment and refund callback endpoints.
+ * Channel-routed signed payment and refund callback endpoints.
  *
- * <p>The raw body is verified before JSON parsing. Every validly signed callback is persisted
- * before dispatch, and every such request returns 200, including duplicates, unknown orders, and
- * contradictory pairs. Verification failures reach the global handler as 401.
+ * <p>The raw body is verified by the channel's {@link WebhookAdapter} before JSON parsing. Every
+ * validly signed callback is persisted before dispatch, and every such request returns 200,
+ * including duplicates, unknown orders, and contradictory pairs. Verification failures reach the
+ * global handler as 401.
  */
 @RestController
 @RequestMapping("/api/v1/webhooks")
@@ -43,35 +43,58 @@ public class WebhookController {
     private static final String OUTCOME_DEFERRED = "DEFERRED";
     private static final String OUTCOME_ANOMALY = "ANOMALY";
 
-    private final WebhookVerificationService verification;
+    private final WebhookAdapterRegistry adapters;
     private final WebhookCallbackService callbacks;
     private final PaymentService payments;
     private final RefundService refunds;
-    private final ObjectMapper objectMapper;
+    private final GatewayProperties gatewayProperties;
 
     public WebhookController(
-            WebhookVerificationService verification,
+            WebhookAdapterRegistry adapters,
             WebhookCallbackService callbacks,
             PaymentService payments,
             RefundService refunds,
-            ObjectMapper objectMapper) {
-        this.verification = Objects.requireNonNull(verification, "verification");
+            GatewayProperties gatewayProperties) {
+        this.adapters = Objects.requireNonNull(adapters, "adapters");
         this.callbacks = Objects.requireNonNull(callbacks, "callbacks");
         this.payments = Objects.requireNonNull(payments, "payments");
         this.refunds = Objects.requireNonNull(refunds, "refunds");
-        this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper");
+        this.gatewayProperties = Objects.requireNonNull(gatewayProperties, "gatewayProperties");
     }
 
     @PostMapping("/pay")
     public ResponseEntity<Map<String, Object>> pay(
+            @RequestBody byte[] rawBody, @RequestHeader Map<String, String> headers) {
+        return handlePay(gatewayProperties.getDefaultChannel(), rawBody, headers);
+    }
+
+    @PostMapping("/{channel}/pay")
+    public ResponseEntity<Map<String, Object>> payForChannel(
+            @PathVariable String channel,
             @RequestBody byte[] rawBody,
-            @RequestHeader("X-Signature") String signature,
-            @RequestHeader("X-Signature-Algorithm") String algorithm,
-            @RequestHeader("X-Timestamp") String timestamp,
-            @RequestHeader("X-Nonce") String nonce,
-            @RequestHeader(value = "X-Key-Id", required = false) String keyId) {
-        verification.verify(headers(signature, algorithm, timestamp, nonce, keyId), rawBody);
-        PaymentEventPayload payload = parse(rawBody, PaymentEventPayload.class);
+            @RequestHeader Map<String, String> headers) {
+        return handlePay(channel, rawBody, headers);
+    }
+
+    @PostMapping("/refund")
+    public ResponseEntity<Map<String, Object>> refund(
+            @RequestBody byte[] rawBody, @RequestHeader Map<String, String> headers) {
+        return handleRefund(gatewayProperties.getDefaultChannel(), rawBody, headers);
+    }
+
+    @PostMapping("/{channel}/refund")
+    public ResponseEntity<Map<String, Object>> refundForChannel(
+            @PathVariable String channel,
+            @RequestBody byte[] rawBody,
+            @RequestHeader Map<String, String> headers) {
+        return handleRefund(channel, rawBody, headers);
+    }
+
+    private ResponseEntity<Map<String, Object>> handlePay(
+            String channel, byte[] rawBody, Map<String, String> headers) {
+        WebhookAdapter adapter = adapters.require(channel);
+        adapter.verify(headers, rawBody);
+        PaymentEventPayload payload = adapter.parsePayment(rawBody);
         if (payload.eventId() == null || payload.eventId().isBlank()) {
             throw new IllegalArgumentException("eventId must not be blank");
         }
@@ -102,16 +125,11 @@ public class WebhookController {
         return accepted(result);
     }
 
-    @PostMapping("/refund")
-    public ResponseEntity<Map<String, Object>> refund(
-            @RequestBody byte[] rawBody,
-            @RequestHeader("X-Signature") String signature,
-            @RequestHeader("X-Signature-Algorithm") String algorithm,
-            @RequestHeader("X-Timestamp") String timestamp,
-            @RequestHeader("X-Nonce") String nonce,
-            @RequestHeader(value = "X-Key-Id", required = false) String keyId) {
-        verification.verify(headers(signature, algorithm, timestamp, nonce, keyId), rawBody);
-        RefundEventPayload payload = parse(rawBody, RefundEventPayload.class);
+    private ResponseEntity<Map<String, Object>> handleRefund(
+            String channel, byte[] rawBody, Map<String, String> headers) {
+        WebhookAdapter adapter = adapters.require(channel);
+        adapter.verify(headers, rawBody);
+        RefundEventPayload payload = adapter.parseRefund(rawBody);
         if (payload.eventId() == null || payload.eventId().isBlank()) {
             throw new IllegalArgumentException("eventId must not be blank");
         }
@@ -144,28 +162,6 @@ public class WebhookController {
             return OUTCOME_ANOMALY;
         }
         return result.duplicate() ? OUTCOME_DUPLICATE : OUTCOME_PROCESSED;
-    }
-
-    private static WebhookHeaders headers(
-            String signature,
-            String algorithm,
-            String timestamp,
-            String nonce,
-            String keyId) {
-        return new WebhookHeaders(
-                signature,
-                algorithm,
-                timestamp,
-                nonce,
-                keyId == null ? "" : keyId);
-    }
-
-    private <T> T parse(byte[] rawBody, Class<T> type) {
-        try {
-            return objectMapper.readValue(rawBody, type);
-        } catch (IOException ex) {
-            throw new MalformedJsonException("Malformed JSON body", ex);
-        }
     }
 
     private static ResponseEntity<Map<String, Object>> accepted(TransitionResult result) {

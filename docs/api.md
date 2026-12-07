@@ -290,7 +290,16 @@ Errors: 401, 403, 404, 422 `INVALID_TRANSITION`.
 
 ## 4. Webhook endpoints
 
-Both webhooks are authenticated by signature, not by a bearer token.
+Both webhooks are authenticated by signature, not by a bearer token. Endpoints are channel-routed:
+
+```text
+POST /api/v1/webhooks/{channel}/pay
+POST /api/v1/webhooks/{channel}/refund
+```
+
+The legacy `/pay` and `/refund` paths use the configured default channel. A channel adapter owns
+its vendor header names, canonical string, signature algorithm, and payload mapping; the core
+receives normalized payloads only.
 
 Headers:
 
