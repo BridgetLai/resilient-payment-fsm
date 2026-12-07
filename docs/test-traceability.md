@@ -13,7 +13,7 @@ Status legend:
 - `GAP` — no test, or the code path does not exist yet.
 
 Coverage in this file is **decision-level** unless the row says otherwise. Pipeline, HTTP, and
-scheduler integration are tracked in §5. Current suite: 278 tests.
+scheduler integration are tracked in §5. Current suite: 283 tests.
 
 ---
 
@@ -65,6 +65,7 @@ scheduler integration are tracked in §5. Current suite: 278 tests.
 | 16e | `FORCE_CLOSED`, `EXPIRED` | `RECONCILE_CONFIRMED_UNPAID` | closed / unreachable | same state or reject | `rule16e_onlyClosedUnpaidClearsNeedReconcile`, `rule16e_forceClosedConfirmedClosedClearsReconcile`, `rule16e_unreachableObservationPreservesNeedReconcile` | COVERED |
 | 16f | `PAYING` | `STATUS_CHECK` | retries exhausted | `EXPIRED` + reconcile | `rule16f_payingStatusCheckExhaustedExpiresWithReconcile`; retryable `rule16_payingStatusCheckUnreachableIsRetryable` | COVERED |
 | 16f | `FORCE_CLOSED`, `EXPIRED` | `STATUS_CHECK` | retries exhausted | same state + P1 | `rule16f_terminalStatusCheckExhaustedKeepsState` | COVERED |
+| 17 | `PAID`, `PARTIAL_REFUNDED` | `RECONCILE_EXTERNAL_REFUND` | gateway confirms payment + refund; refund row recorded | `REFUND_MANUAL_REQUIRED` | `rule13_externalRefundReconciliationMovesSettledStatesToManual`; `RefundReconciliationServiceTest` | COVERED |
 
 ## 2. Rejected and no-op events
 

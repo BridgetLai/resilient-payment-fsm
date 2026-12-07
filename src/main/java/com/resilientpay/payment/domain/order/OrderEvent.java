@@ -21,5 +21,7 @@ public enum OrderEvent {
     REFUND_FAILED_EXHAUSTED,
     MANUAL_REFUND_RESOLVED,
     STATUS_CHECK,
-    RECONCILE_CONFIRMED_UNPAID
+    RECONCILE_CONFIRMED_UNPAID,
+    /** An external refund was confirmed by reconciliation and needs manual settlement. */
+    RECONCILE_EXTERNAL_REFUND
 }

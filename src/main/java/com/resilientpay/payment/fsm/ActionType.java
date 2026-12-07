@@ -25,6 +25,8 @@ public enum ActionType {
     ENQUEUE_CLOSE_ORDER,
     /** Clear the order's reconciliation flag after a confirmed closed/unpaid observation. */
     CLEAR_RECONCILE,
+    /** Set the order's reconciliation flag so a reconciliation worker picks it up. */
+    SET_RECONCILE,
     /** Raise an operations alert. */
     RAISE_ALERT,
     /** Refresh the Redis read cache for the order. */

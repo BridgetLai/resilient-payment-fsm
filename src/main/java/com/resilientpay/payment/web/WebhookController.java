@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.resilientpay.payment.domain.context.PaymentEventPayload;
 import com.resilientpay.payment.domain.context.RefundEventPayload;
 import com.resilientpay.payment.domain.order.OrderEvent;
+import com.resilientpay.payment.fsm.TransitionKind;
+import com.resilientpay.payment.fsm.TransitionOutcome;
 import com.resilientpay.payment.security.WebhookHeaders;
 import com.resilientpay.payment.security.WebhookVerificationService;
 import com.resilientpay.payment.service.OrderNotFoundException;
@@ -39,6 +41,7 @@ public class WebhookController {
     private static final String OUTCOME_PROCESSED = "PROCESSED";
     private static final String OUTCOME_UNKNOWN_ORDER = "UNKNOWN_ORDER";
     private static final String OUTCOME_DEFERRED = "DEFERRED";
+    private static final String OUTCOME_ANOMALY = "ANOMALY";
 
     private final WebhookVerificationService verification;
     private final WebhookCallbackService callbacks;
@@ -88,7 +91,7 @@ public class WebhookController {
                     payload.eventType() == OrderEvent.PAY_SUCCESS
                             ? payments.onPaySuccess(payload)
                             : payments.onPayFailed(payload);
-            outcome = result.duplicate() ? OUTCOME_DUPLICATE : OUTCOME_PROCESSED;
+            outcome = outcome(result);
         } catch (OrderNotFoundException ex) {
             outcome = OUTCOME_UNKNOWN_ORDER;
         } catch (RuntimeException ex) {
@@ -125,7 +128,7 @@ public class WebhookController {
         String outcome;
         try {
             result = refunds.onRefundCallback(payload);
-            outcome = result.duplicate() ? OUTCOME_DUPLICATE : OUTCOME_PROCESSED;
+            outcome = outcome(result);
         } catch (OrderNotFoundException ex) {
             outcome = OUTCOME_UNKNOWN_ORDER;
         } catch (RuntimeException ex) {
@@ -133,6 +136,14 @@ public class WebhookController {
         }
         callbacks.markProcessed(payload.eventId(), outcome);
         return accepted(result);
+    }
+
+    private static String outcome(TransitionResult result) {
+        if (result.decision().outcome() == TransitionOutcome.REJECT
+                || result.decision().kind() == TransitionKind.ANOMALY_ALERT) {
+            return OUTCOME_ANOMALY;
+        }
+        return result.duplicate() ? OUTCOME_DUPLICATE : OUTCOME_PROCESSED;
     }
 
     private static WebhookHeaders headers(

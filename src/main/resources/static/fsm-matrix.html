@@ -314,7 +314,7 @@
 
   table.matrix.refund-matrix th:first-child { min-width: 172px; }
 
-  table.matrix.unified-matrix { min-width: 1820px; font-size: 0.66rem; }
+  table.matrix.unified-matrix { min-width: 1920px; font-size: 0.66rem; }
   table.matrix.unified-matrix th:first-child { min-width: 176px; }
 
   table.matrix tbody th { white-space: nowrap; }
@@ -909,6 +909,7 @@
           <tr>
             <th>State</th>
             <th title="PAY_SUCCESS">PAY_OK</th><th title="PAY_FAILED">PAY_FAIL</th><th title="EXPIRE">EXPIRE</th><th title="MANUAL_CANCEL">CANCEL</th><th title="FORCE_CLOSE">FORCE</th><th title="RETRY_PAYMENT">RETRY</th><th title="RESOLVE_MISMATCH">RESOLVE</th><th title="APPLY_ITEM_REFUND">ITEM_REF</th><th title="REFUND_CALLBACK_SUCCESS">RF_OK</th><th title="REFUND_CALLBACK_FAILED">RF_FAIL</th><th title="REFUND_REJECTED">RF_REJ</th><th title="REFUND_FAILED_EXHAUSTED">RF_EXH</th><th title="MANUAL_REFUND_RESOLVED">MANUAL</th><th title="STATUS_CHECK">STATUS</th><th title="RECONCILE_CONFIRMED_UNPAID">RECON</th>
+            <th title="RECONCILE_EXTERNAL_REFUND">RECON_EXT</th>
           </tr>
         </thead>
         <tbody>
@@ -928,7 +929,7 @@
             <td><span class="same">= + P1</span></td>
             <td><span class="none">·</span></td>
             <td><span class="move">PAID</span><span class="same">MISMATCH</span><span class="move">EXPIRED</span></td>
-            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td><td><span class="none">·</span></td>
           </tr>
 <tr>
             <th>PAID</th>
@@ -946,7 +947,7 @@
             <td><span class="same">= + P1</span></td>
             <td><span class="none">·</span></td>
             <td><span class="none">·</span></td>
-            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td><td><span class="move">REF_MANUAL</span><span class="same">+ P1</span></td>
           </tr>
 <tr>
             <th>AMOUNT_MISMATCH</th>
@@ -964,7 +965,7 @@
             <td><span class="same">= + P1</span></td>
             <td><span class="none">·</span></td>
             <td><span class="none">·</span></td>
-            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td><td><span class="none">·</span></td>
           </tr>
 <tr>
             <th>PAY_FAILED</th>
@@ -982,7 +983,7 @@
             <td><span class="same">= + P1</span></td>
             <td><span class="none">·</span></td>
             <td><span class="none">·</span></td>
-            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td><td><span class="none">·</span></td>
           </tr>
 <tr>
             <th>CLOSED</th>
@@ -1000,7 +1001,7 @@
             <td><span class="same">= + P1</span></td>
             <td><span class="none">·</span></td>
             <td><span class="none">·</span></td>
-            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td><td><span class="none">·</span></td>
           </tr>
 <tr>
             <th>EXPIRED</th>
@@ -1018,7 +1019,7 @@
             <td><span class="same">= + P1</span></td>
             <td><span class="none">·</span></td>
             <td><span class="move">ABN_REF</span><span class="same">= retry / exhausted</span></td>
-            <td><span class="same">= clear flag</span><span class="guard">CLOSED observation only</span></td>
+            <td><span class="same">= clear flag</span><span class="guard">CLOSED observation only</span></td><td><span class="none">·</span></td>
           </tr>
 <tr>
             <th>FORCE_CLOSED</th>
@@ -1036,7 +1037,7 @@
             <td><span class="same">= + P1</span></td>
             <td><span class="none">·</span></td>
             <td><span class="move">ABN_REF</span><span class="same">= retry / exhausted</span></td>
-            <td><span class="same">= clear flag</span></td>
+            <td><span class="same">= clear flag</span></td><td><span class="none">·</span></td>
           </tr>
 <tr>
             <th>ABNORMAL_REFUNDING</th>
@@ -1054,7 +1055,7 @@
             <td><span class="move">MANUAL</span></td>
             <td><span class="none">·</span></td>
             <td><span class="none">·</span></td>
-            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td><td><span class="none">·</span></td>
           </tr>
 <tr>
             <th>REFUNDING</th>
@@ -1072,7 +1073,7 @@
             <td><span class="move">MANUAL</span></td>
             <td><span class="none">·</span></td>
             <td><span class="none">·</span></td>
-            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td><td><span class="none">·</span></td>
           </tr>
 <tr>
             <th>PARTIAL_REFUNDED</th>
@@ -1090,7 +1091,7 @@
             <td><span class="same">= + P1</span></td>
             <td><span class="none">·</span></td>
             <td><span class="none">·</span></td>
-            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td><td><span class="move">REF_MANUAL</span><span class="same">+ P1</span></td>
           </tr>
 <tr>
             <th>FULL_REFUNDED</th>
@@ -1108,7 +1109,7 @@
             <td><span class="same">= + P1</span></td>
             <td><span class="none">·</span></td>
             <td><span class="none">·</span></td>
-            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td><td><span class="none">·</span></td>
           </tr>
 <tr>
             <th>REFUND_MANUAL_REQUIRED</th>
@@ -1126,7 +1127,7 @@
             <td><span class="same">= + P1</span></td>
             <td><span class="move">FULL_REF</span><span class="move">PARTIAL_REF</span><span class="same">= write-off</span></td>
             <td><span class="none">·</span></td>
-            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td><td><span class="none">·</span></td>
           </tr>
         </tbody>
       </table>
@@ -1142,6 +1143,13 @@
       转 <code class="inline">ABNORMAL_REFUNDING</code>，按实际支付金额全额退款。退款回调打到
       <code class="inline">PAYING</code> / <code class="inline">AMOUNT_MISMATCH</code> 等未退款状态时，
       保持原状态、留存回调、写审计并触发 P1。
+    </div>
+    <div class="callout">
+      <strong>Orphan refunds are reconciled automatically.</strong> A refund callback in a
+      pre-refund state sets <code class="inline">need_reconcile</code> and raises P1. A scheduled
+      reconciliation worker then queries <code class="inline">queryPayment</code> and
+      <code class="inline">queryRefund</code>; when both confirm, it records the external refund
+      and moves the order to <code class="inline">REFUND_MANUAL_REQUIRED</code> for finance.
     </div>
     <div class="callout">
       The table is the authority, but the guards come from <code class="inline">RefundGuards</code>:

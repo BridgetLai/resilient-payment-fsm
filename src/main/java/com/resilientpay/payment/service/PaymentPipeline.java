@@ -470,6 +470,10 @@ public class PaymentPipeline {
                     orders.clearNeedReconcile(snapshot.id());
                     detail.put("needReconcile", "CLEARED");
                 }
+                case SET_RECONCILE -> {
+                    orders.setNeedReconcile(snapshot.id());
+                    detail.put("needReconcile", "SET");
+                }
                 case REFRESH_READ_CACHE -> {
                     // Task 16/19: refresh cache:order:{orderNo} after commit.
                 }

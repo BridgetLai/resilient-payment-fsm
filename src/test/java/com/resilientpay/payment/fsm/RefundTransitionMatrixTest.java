@@ -7,6 +7,7 @@ import static com.resilientpay.payment.domain.order.ObservationStatus.UNREACHABL
 import static com.resilientpay.payment.domain.order.OrderEvent.APPLY_ITEM_REFUND;
 import static com.resilientpay.payment.domain.order.OrderEvent.MANUAL_REFUND_RESOLVED;
 import static com.resilientpay.payment.domain.order.OrderEvent.RECONCILE_CONFIRMED_UNPAID;
+import static com.resilientpay.payment.domain.order.OrderEvent.RECONCILE_EXTERNAL_REFUND;
 import static com.resilientpay.payment.domain.order.OrderEvent.REFUND_CALLBACK_FAILED;
 import static com.resilientpay.payment.domain.order.OrderEvent.REFUND_CALLBACK_SUCCESS;
 import static com.resilientpay.payment.domain.order.OrderEvent.REFUND_FAILED_EXHAUSTED;
@@ -31,6 +32,7 @@ import static com.resilientpay.payment.fsm.ActionType.ENQUEUE_REFUND;
 import static com.resilientpay.payment.fsm.ActionType.RAISE_ALERT;
 import static com.resilientpay.payment.fsm.ActionType.RECORD_REFUND_SETTLEMENT;
 import static com.resilientpay.payment.fsm.ActionType.RELEASE_INVENTORY;
+import static com.resilientpay.payment.fsm.ActionType.SET_RECONCILE;
 import static com.resilientpay.payment.fsm.TransitionContextFixture.ctx;
 import static com.resilientpay.payment.fsm.TransitionContextFixture.itemSnapshot;
 import static com.resilientpay.payment.fsm.TransitionKind.ACCEPT;
@@ -169,6 +171,16 @@ class RefundTransitionMatrixTest {
                 .settledRefund(6400).paidAmount(12800).refundableQty(1).build());
         assertThat(decision.outcome()).isEqualTo(MOVE);
         assertThat(decision.target()).isEqualTo(PARTIAL_REFUNDED);
+    }
+
+    @Test
+    void rule13_externalRefundReconciliationMovesSettledStatesToManual() {
+        for (OrderState from : List.of(PAID, PARTIAL_REFUNDED)) {
+            var decision = engine.decide(from, RECONCILE_EXTERNAL_REFUND, ctx().build());
+            assertThat(decision.outcome()).isEqualTo(MOVE);
+            assertThat(decision.target()).isEqualTo(REFUND_MANUAL_REQUIRED);
+            assertThat(decision.actions()).contains(SET_RECONCILE, RAISE_ALERT, AUDIT);
+        }
     }
 
     @Test

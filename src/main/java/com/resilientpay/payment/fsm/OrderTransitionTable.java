@@ -12,6 +12,7 @@ import static com.resilientpay.payment.fsm.ActionType.RECORD_REFUND_FAILURE;
 import static com.resilientpay.payment.fsm.ActionType.RECORD_REFUND_SETTLEMENT;
 import static com.resilientpay.payment.fsm.ActionType.REFRESH_READ_CACHE;
 import static com.resilientpay.payment.fsm.ActionType.RELEASE_INVENTORY;
+import static com.resilientpay.payment.fsm.ActionType.SET_RECONCILE;
 import static com.resilientpay.payment.fsm.TransitionKind.ACCEPT;
 import static com.resilientpay.payment.fsm.TransitionKind.ANOMALY_ALERT;
 import static com.resilientpay.payment.fsm.TransitionKind.DUPLICATE_PAYMENT_ALERT;
@@ -27,6 +28,7 @@ import static com.resilientpay.payment.domain.order.OrderEvent.MANUAL_CANCEL;
 import static com.resilientpay.payment.domain.order.OrderEvent.MANUAL_REFUND_RESOLVED;
 import static com.resilientpay.payment.domain.order.OrderEvent.PAY_SUCCESS;
 import static com.resilientpay.payment.domain.order.OrderEvent.RECONCILE_CONFIRMED_UNPAID;
+import static com.resilientpay.payment.domain.order.OrderEvent.RECONCILE_EXTERNAL_REFUND;
 import static com.resilientpay.payment.domain.order.OrderEvent.REFUND_CALLBACK_FAILED;
 import static com.resilientpay.payment.domain.order.OrderEvent.REFUND_CALLBACK_SUCCESS;
 import static com.resilientpay.payment.domain.order.OrderEvent.REFUND_FAILED_EXHAUSTED;
@@ -84,6 +86,8 @@ public final class OrderTransitionTable {
     private static final Set<ActionType> ABNORMAL_REFUND_ACTIONS =
             Set.of(ENQUEUE_REFUND, RELEASE_INVENTORY, AUDIT);
     private static final Set<ActionType> ANOMALY_ACTIONS = Set.of(RAISE_ALERT, AUDIT);
+    private static final Set<ActionType> RECONCILE_ANOMALY_ACTIONS =
+            Set.of(SET_RECONCILE, RAISE_ALERT, AUDIT);
     private static final Set<ActionType> DUPLICATE_PAYMENT_ACTIONS = Set.of(RAISE_ALERT, AUDIT);
     private static final Set<ActionType> REFUND_INITIATION_ACTIONS =
             Set.of(ENQUEUE_REFUND, AUDIT);
@@ -212,6 +216,8 @@ public final class OrderTransitionTable {
     private static final String R13E_ABNORMAL_MISMATCH = "ABNORMAL_REFUND_SETTLED_PARTIAL";
     private static final String R13F_DUPLICATE = "DUPLICATE_REFUND_CALLBACK";
     private static final String R13_INVALID_CALLBACK = "REFUND_CALLBACK_UNMATCHED";
+    private static final String R13_EXTERNAL_REFUND_RECONCILED =
+            "ORPHAN_REFUND_RECONCILED";
     private static final String R14A_RETRYABLE = "REFUND_CALLBACK_FAILED_RETRYABLE";
     private static final String R14B_REJECTED = "REFUND_REJECTED_NON_RETRYABLE";
     private static final String R14C_EXHAUSTED = "REFUND_RETRIES_EXHAUSTED";
@@ -287,7 +293,7 @@ public final class OrderTransitionTable {
                             REFUND_CALLBACK_FAILED,
                             REFUND_REJECTED,
                             REFUND_FAILED_EXHAUSTED)) {
-                same(table, from, event, ALWAYS, ANOMALY_ALERT, ANOMALY_ACTIONS,
+                same(table, from, event, ALWAYS, ANOMALY_ALERT, RECONCILE_ANOMALY_ACTIONS,
                         R13_INVALID_CALLBACK);
             }
         }
@@ -298,9 +304,13 @@ public final class OrderTransitionTable {
                             REFUND_CALLBACK_FAILED,
                             REFUND_REJECTED,
                             REFUND_FAILED_EXHAUSTED)) {
-                same(table, from, event, ALWAYS, ANOMALY_ALERT, ANOMALY_ACTIONS,
+                same(table, from, event, ALWAYS, ANOMALY_ALERT, RECONCILE_ANOMALY_ACTIONS,
                         R13_INVALID_CALLBACK);
             }
+        }
+        for (OrderState from : List.of(PAID, PARTIAL_REFUNDED)) {
+            move(table, from, RECONCILE_EXTERNAL_REFUND, ALWAYS, REFUND_MANUAL_REQUIRED,
+                    ACCEPT, RECONCILE_ANOMALY_ACTIONS, R13_EXTERNAL_REFUND_RECONCILED);
         }
     }
 

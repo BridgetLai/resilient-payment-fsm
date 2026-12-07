@@ -155,6 +155,7 @@ Guards are evaluated before the transition and CAS update. Every accepted transi
 | 16d | `FORCE_CLOSED`, `EXPIRED` | `STATUS_CHECK` | paid | `ABNORMAL_REFUNDING` |
 | 16e | `FORCE_CLOSED`, `EXPIRED` | `RECONCILE_CONFIRMED_UNPAID` | gateway confirms unpaid | same state, `need_reconcile` cleared |
 | 16f | `PAYING`, `FORCE_CLOSED`, `EXPIRED` | `STATUS_CHECK` exhausted | `retry_count >= 6` | `PAYING` -> `EXPIRED`; others keep state; all set `need_reconcile` + `DEAD_LETTER` + P1 |
+| 17 | `PAID`, `PARTIAL_REFUNDED` | `RECONCILE_EXTERNAL_REFUND` | reconciliation worker confirmed gateway payment + refund; refund row recorded | `REFUND_MANUAL_REQUIRED` + `need_reconcile` + P1 |
 
 ## Rejected and no-op events
 

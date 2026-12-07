@@ -1,6 +1,7 @@
 package com.resilientpay.payment.outbox;
 
 import com.resilientpay.payment.service.DuplicatePaymentReconciler;
+import com.resilientpay.payment.service.RefundReconciliationService;
 import com.resilientpay.payment.service.ReservationReaper;
 import java.util.Objects;
 import org.springframework.beans.factory.annotation.Value;
@@ -22,6 +23,7 @@ public class PaymentScheduler {
     private final ReservationReaper reservationReaper;
     private final DuplicatePaymentReconciler duplicateReconciler;
     private final InventoryCommandProcessor inventoryCommandProcessor;
+    private final RefundReconciliationService refundReconciliation;
     private final boolean enabled;
 
     public PaymentScheduler(
@@ -30,6 +32,7 @@ public class PaymentScheduler {
             ReservationReaper reservationReaper,
             DuplicatePaymentReconciler duplicateReconciler,
             InventoryCommandProcessor inventoryCommandProcessor,
+            RefundReconciliationService refundReconciliation,
             @Value("${payment.scheduler.enabled:true}") boolean enabled) {
         this.outboxSweeper = Objects.requireNonNull(outboxSweeper, "outboxSweeper");
         this.staleScanner = Objects.requireNonNull(staleScanner, "staleScanner");
@@ -38,6 +41,8 @@ public class PaymentScheduler {
                 Objects.requireNonNull(duplicateReconciler, "duplicateReconciler");
         this.inventoryCommandProcessor =
                 Objects.requireNonNull(inventoryCommandProcessor, "inventoryCommandProcessor");
+        this.refundReconciliation =
+                Objects.requireNonNull(refundReconciliation, "refundReconciliation");
         this.enabled = enabled;
     }
 
@@ -78,6 +83,13 @@ public class PaymentScheduler {
     public void sweepInventoryCommands() {
         if (enabled) {
             inventoryCommandProcessor.sweep();
+        }
+    }
+
+    @Scheduled(fixedDelayString = "${payment.scheduler.refund-reconciliation-ms:60000}")
+    public void reconcileRefunds() {
+        if (enabled) {
+            refundReconciliation.sweep();
         }
     }
 }
