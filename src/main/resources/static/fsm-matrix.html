@@ -802,6 +802,89 @@
 
   <section>
     <div class="section-head">
+      <div class="eyebrow">Integration boundary</div>
+      <h2>How other teams plug in</h2>
+      <p>Business teams call the HTTP API and see DTOs with normalized error codes. Channel teams
+        compile against a thin SPI jar, ship an adapter jar, and the service discovers it as a
+        Spring bean. Neither team touches the pipeline, the transition table, or the engine.</p>
+    </div>
+
+    <figure>
+      <div class="fig-title">Figure 6 — integration boundaries</div>
+      <svg viewBox="0 0 1000 440" role="img" aria-label="Three boundaries: business consumers reach the service through the HTTP API with JSON DTOs and ApiError codes; a channel team compiles against a channel-spi jar, ships an adapter jar that implements the gateway and webhook interfaces, and it is registered as a bean while calling the vendor gateway; the pipeline, transition table, FSM engine, handler registry, and outbox stay internal and are imported by no external module.">
+        <defs>
+          <marker id="i-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--muted)"/></marker>
+          <marker id="i-arrow-back" markerWidth="8" markerHeight="8" refX="1" refY="4" orient="auto"><path d="M8,0 L0,4 L8,8 z" fill="var(--muted)"/></marker>
+        </defs>
+
+        <rect class="flow-node start" x="40" y="40" width="240" height="64" rx="9"/>
+        <text class="flow-text" x="160" y="66" text-anchor="middle">POS · ops · partners</text>
+        <text class="flow-sub" x="160" y="82" text-anchor="middle">business consumers</text>
+
+        <rect class="flow-node commit" x="360" y="40" width="250" height="64" rx="9"/>
+        <text class="flow-text" x="485" y="66" text-anchor="middle">HTTP API</text>
+        <text class="flow-sub" x="485" y="82" text-anchor="middle">REST · Swagger · signed token</text>
+
+        <rect class="flow-node manual" x="40" y="170" width="240" height="64" rx="9"/>
+        <text class="flow-text" x="160" y="196" text-anchor="middle">Channel team</text>
+        <text class="flow-sub" x="160" y="212" text-anchor="middle">vendor SDK · error codes</text>
+
+        <rect class="flow-node commit" x="360" y="170" width="250" height="64" rx="9"/>
+        <text class="flow-text" x="485" y="196" text-anchor="middle">channel-spi.jar</text>
+        <text class="flow-sub" x="485" y="212" text-anchor="middle">interfaces + normalized types</text>
+
+        <rect class="flow-node action" x="360" y="280" width="250" height="60" rx="9"/>
+        <text class="flow-text" x="485" y="304" text-anchor="middle">channel-x-adapter.jar</text>
+        <text class="flow-sub" x="485" y="320" text-anchor="middle">implements both interfaces</text>
+
+        <rect class="flow-node" x="40" y="280" width="240" height="60" rx="9"/>
+        <text class="flow-text" x="160" y="304" text-anchor="middle">Vendor gateway</text>
+        <text class="flow-sub" x="160" y="320" text-anchor="middle">payment API · callbacks</text>
+
+        <rect class="flow-node" x="700" y="16" width="280" height="328" rx="10" style="stroke-dasharray: 6 4;"/>
+        <text class="flow-text" x="840" y="48" text-anchor="middle">Internal core</text>
+        <text class="flow-sub" x="840" y="64" text-anchor="middle">not a public API</text>
+        <line x1="716" y1="80" x2="964" y2="80" stroke="var(--line-strong)" stroke-width="1"/>
+        <text class="flow-text" x="720" y="108">PaymentPipeline</text>
+        <text class="flow-text" x="720" y="132">OrderTransitionTable</text>
+        <text class="flow-text" x="720" y="156">FsmEngine</text>
+        <text class="flow-text" x="720" y="180">ActionHandlerRegistry</text>
+        <text class="flow-text" x="720" y="204">Outbox · schedulers</text>
+        <text class="flow-sub" x="840" y="250" text-anchor="middle">no external module imports these</text>
+
+        <path class="flow-edge" marker-end="url(#i-arrow)" d="M280,72 L360,72"/>
+        <text class="flow-label" x="320" y="62" text-anchor="middle">HTTPS</text>
+        <path class="flow-edge" marker-end="url(#i-arrow)" d="M610,72 L700,72"/>
+        <text class="flow-label" x="652" y="62" text-anchor="middle">JSON</text>
+
+        <path class="flow-edge" marker-end="url(#i-arrow)" style="stroke-dasharray: 5 4;" d="M280,202 L360,202"/>
+        <text class="flow-label" x="320" y="190" text-anchor="middle">build-time</text>
+        <text class="flow-label" x="320" y="218" text-anchor="middle">dependency</text>
+        <path class="flow-edge" marker-end="url(#i-arrow)" style="stroke-dasharray: 5 4;" d="M485,234 L485,280"/>
+        <text class="flow-label" x="493" y="260">implements</text>
+
+        <path class="flow-edge" marker-end="url(#i-arrow)" d="M610,310 L700,310"/>
+        <text class="flow-label" x="655" y="300" text-anchor="middle">Spring bean</text>
+
+        <path class="flow-edge" marker-start="url(#i-arrow-back)" marker-end="url(#i-arrow)" d="M280,310 L360,310"/>
+        <text class="flow-label" x="320" y="298" text-anchor="middle">vendor API</text>
+        <text class="flow-label" x="320" y="326" text-anchor="middle">callbacks</text>
+
+        <text class="flow-label" x="40" y="400">Business teams see HTTP and error codes; channel teams see the SPI jar and normalized types.</text>
+        <text class="flow-label" x="40" y="418">No team imports the pipeline, the transition table, or the engine.</text>
+      </svg>
+      <figcaption>
+        The adapter jar is a runtime plugin on the service classpath, not a second deployable.
+        In this single-module repository the SPI interfaces live beside the adapter; a multi-team
+        setup publishes them as the thin jar shown here. The engine team keeps routing, retries,
+        locks, and state transitions; a channel team owns only translation between the vendor
+        world and the normalized SPI.
+      </figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <div class="section-head">
       <div class="eyebrow">Automatic reconciliation</div>
       <h2>Orphan refund callbacks</h2>
       <p>A refund callback that arrives before a local refund exists is stored, flagged with
