@@ -3,13 +3,10 @@ package com.resilientpay.payment.service;
 import com.resilientpay.payment.domain.context.PaymentEventPayload;
 import com.resilientpay.payment.domain.context.RefundEventPayload;
 import com.resilientpay.payment.domain.context.TransitionContext;
-import com.resilientpay.payment.domain.money.AmountAllocator;
 import com.resilientpay.payment.domain.order.GatewayObservation;
 import com.resilientpay.payment.domain.order.OrderEvent;
-import com.resilientpay.payment.domain.order.OrderItemSnapshot;
 import com.resilientpay.payment.domain.order.OrderSnapshot;
 import com.resilientpay.payment.domain.order.OrderState;
-import com.resilientpay.payment.domain.refund.RefundStatus;
 import com.resilientpay.payment.fsm.ActionType;
 import com.resilientpay.payment.fsm.FsmEngine;
 import com.resilientpay.payment.fsm.TransitionDecision;
@@ -17,14 +14,9 @@ import com.resilientpay.payment.fsm.TransitionKind;
 import com.resilientpay.payment.fsm.TransitionOutcome;
 import com.resilientpay.payment.gateway.GatewayPaymentObservation;
 import com.resilientpay.payment.gateway.PaymentGatewayClient;
-import com.resilientpay.payment.outbox.AfterCommitDispatcher;
 import com.resilientpay.payment.persistence.entity.OrderEntity;
-import com.resilientpay.payment.persistence.entity.OrderItemEntity;
-import com.resilientpay.payment.persistence.entity.RefundOrderEntity;
 import com.resilientpay.payment.persistence.mapper.OrderMapper;
-import com.resilientpay.payment.persistence.repository.OrderItemRepository;
 import com.resilientpay.payment.persistence.repository.OrderRepository;
-import com.resilientpay.payment.persistence.repository.RefundOrderRepository;
 import com.resilientpay.payment.redis.DistributedLock;
 import com.resilientpay.payment.redis.IdempotencyFilter;
 import com.resilientpay.payment.redis.RedisKeys;
@@ -36,15 +28,11 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -70,14 +58,6 @@ public class PaymentPipeline {
     /** Retry limit from the reconciliation contract; the outbox processor supplies real counts. */
     public static final int MAX_RETRY_COUNT = 6;
 
-    private static final String ORDER_AGGREGATE_TYPE = "ORDER";
-    private static final Duration OUTBOX_DELAY = Duration.ofSeconds(10);
-    private static final String REFUND_ID_PREFIX = "ABN-";
-    private static final String REFUND_TYPE_ABNORMAL = "ABNORMAL";
-    private static final String REFUND_TYPE_ITEM = "ITEM";
-    private static final String TASK_REFUND = "REFUND";
-    private static final String TASK_STATUS_CHECK = "STATUS_CHECK";
-    private static final String TASK_CLOSE_ORDER = "CLOSE_ORDER";
     private static final String OUTCOME_INVALID_TRANSITION = "INVALID_TRANSITION";
 
     private final DistributedLock lock;
@@ -85,12 +65,7 @@ public class PaymentPipeline {
     private final OrderMapper mapper;
     private final FsmEngine engine;
     private final AuditService audits;
-    private final InventoryService inventory;
-    private final OutboxService outbox;
-    private final ObjectProvider<AfterCommitDispatcher> afterCommitDispatcher;
-    private final RefundOrderRepository refunds;
-    private final OrderItemRepository orderItems;
-    private final AlertSink alerts;
+    private final ActionHandlerRegistry actionHandlers;
     private final PaymentGatewayClient gateway;
     private final TransactionTemplate transactions;
     private final EntityManager entityManager;
@@ -111,12 +86,7 @@ public class PaymentPipeline {
             OrderMapper mapper,
             FsmEngine engine,
             AuditService audits,
-            InventoryService inventory,
-            OutboxService outbox,
-            ObjectProvider<AfterCommitDispatcher> afterCommitDispatcher,
-            RefundOrderRepository refunds,
-            OrderItemRepository orderItems,
-            AlertSink alerts,
+            ActionHandlerRegistry actionHandlers,
             PaymentGatewayClient gateway,
             PlatformTransactionManager transactionManager,
             EntityManager entityManager,
@@ -128,13 +98,7 @@ public class PaymentPipeline {
         this.mapper = Objects.requireNonNull(mapper, "mapper");
         this.engine = Objects.requireNonNull(engine, "engine");
         this.audits = Objects.requireNonNull(audits, "audits");
-        this.inventory = Objects.requireNonNull(inventory, "inventory");
-        this.outbox = Objects.requireNonNull(outbox, "outbox");
-        this.afterCommitDispatcher =
-                Objects.requireNonNull(afterCommitDispatcher, "afterCommitDispatcher");
-        this.refunds = Objects.requireNonNull(refunds, "refunds");
-        this.orderItems = Objects.requireNonNull(orderItems, "orderItems");
-        this.alerts = Objects.requireNonNull(alerts, "alerts");
+        this.actionHandlers = Objects.requireNonNull(actionHandlers, "actionHandlers");
         this.gateway = Objects.requireNonNull(gateway, "gateway");
         this.entityManager = Objects.requireNonNull(entityManager, "entityManager");
         this.clock = Objects.requireNonNull(clock, "clock");
@@ -434,275 +398,23 @@ public class PaymentPipeline {
             TransitionDecision decision,
             Claimed claimed,
             Map<String, Object> detail) {
+        ActionContext context =
+                new ActionContext(
+                        snapshot,
+                        command.event(),
+                        command.orderNo(),
+                        command.actor(),
+                        command.reason(),
+                        decision,
+                        claimed.paidAmountMinor(),
+                        claimed.currency(),
+                        claimed.merchantId(),
+                        claimed.channelTxId(),
+                        command.refund(),
+                        detail);
         for (ActionType action : actions) {
-            switch (action) {
-                case AUDIT -> {
-                    // Written by completeMove/completeSameState after the actions run.
-                }
-                case RELEASE_INVENTORY -> {
-                    inventory.release(snapshot.id());
-                    detail.put("inventory", "RELEASED");
-                }
-                case CONSUME_INVENTORY -> {
-                    inventory.consume(snapshot.id());
-                    detail.put("inventory", "CONSUMED");
-                }
-                case ENQUEUE_REFUND -> {
-                    Map<String, Object> refundDetail =
-                            command.event() == OrderEvent.APPLY_ITEM_REFUND
-                                    ? initiateItemRefund(snapshot, command, detail)
-                                    : enqueueRefund(snapshot, decision, claimed, detail);
-                    enqueueOutbox(TASK_REFUND, snapshot, command, decision, refundDetail);
-                }
-                case ENQUEUE_STATUS_CHECK ->
-                        enqueueOutbox(
-                                TASK_STATUS_CHECK, snapshot, command, decision, Map.of());
-                case ENQUEUE_CLOSE_ORDER ->
-                        enqueueOutbox(
-                                TASK_CLOSE_ORDER, snapshot, command, decision, Map.of());
-                case RAISE_ALERT -> {
-                    alerts.raise(decision.reason(), detail);
-                    detail.put("alert", true);
-                    detail.put("alertReason", decision.reason());
-                }
-                case ALLOCATE_PAID_AMOUNT -> allocatePaidAmount(snapshot, claimed, detail);
-                case CLEAR_RECONCILE -> {
-                    orders.clearNeedReconcile(snapshot.id());
-                    detail.put("needReconcile", "CLEARED");
-                }
-                case SET_RECONCILE -> {
-                    orders.setNeedReconcile(snapshot.id());
-                    detail.put("needReconcile", "SET");
-                }
-                case REFRESH_READ_CACHE -> {
-                    // Task 16/19: refresh cache:order:{orderNo} after commit.
-                }
-                case RECORD_REFUND_SETTLEMENT -> recordRefundSettlement(command, detail);
-                case RECORD_REFUND_FAILURE -> recordRefundFailure(command, detail);
-            }
+            actionHandlers.execute(action, context);
         }
-    }
-
-    private void enqueueOutbox(
-            String taskType,
-            OrderSnapshot snapshot,
-            TriggerCommand command,
-            TransitionDecision decision,
-            Map<String, Object> extra) {
-        Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("orderId", snapshot.id());
-        payload.put("orderNo", snapshot.orderNo());
-        payload.put("event", command.event().name());
-        payload.put("reason", decision.reason());
-        if (command.actor() != null) {
-            payload.put("actor", command.actor());
-        }
-        payload.putAll(extra);
-
-        long outboxId =
-                outbox.enqueue(
-                        ORDER_AGGREGATE_TYPE,
-                        snapshot.id(),
-                        taskType,
-                        payload,
-                        clock.instant().plus(OUTBOX_DELAY));
-        registerAfterCommitDispatch(outboxId);
-    }
-
-    /**
-     * Creates the order-level refund required by an abnormal refunding transition and returns the
-     * extra outbox fields that identify it.
-     *
-     * <p>Item refunds (rule 12) create their own refund aggregate in a later task; this method only
-     * acts when the FSM target is {@code ABNORMAL_REFUNDING}. The refund covers the actual paid
-     * amount, never the order amount, and is idempotent per order.
-     */
-    private Map<String, Object> enqueueRefund(
-            OrderSnapshot snapshot,
-            TransitionDecision decision,
-            Claimed claimed,
-            Map<String, Object> detail) {
-        if (decision.target() != OrderState.ABNORMAL_REFUNDING) {
-            return Map.of();
-        }
-        Long actualPaidMinor =
-                claimed.paidAmountMinor() != null
-                        ? claimed.paidAmountMinor()
-                        : snapshot.paidAmountMinor();
-        if (actualPaidMinor == null) {
-            alerts.raise("ABNORMAL_REFUND_AMOUNT_UNKNOWN", detail);
-            return Map.of();
-        }
-
-        List<RefundOrderEntity> existing = refunds.findByOrderId(snapshot.id());
-        for (RefundOrderEntity refund : existing) {
-            if (refund.getItem() == null) {
-                return refundOutboxFields(refund);
-            }
-        }
-
-        RefundOrderEntity refund = new RefundOrderEntity();
-        refund.setRefundId(REFUND_ID_PREFIX + snapshot.orderNo());
-        refund.setOrder(entityManager.getReference(OrderEntity.class, snapshot.id()));
-        refund.setAmountMinor(actualPaidMinor);
-        refund.setRefundedQty(0);
-        refund.setStatus(RefundStatus.IN_FLIGHT);
-        refunds.saveAndFlush(refund);
-        detail.put("refundId", refund.getRefundId());
-        detail.put("refundAmountMinor", refund.getAmountMinor());
-        return refundOutboxFields(refund);
-    }
-
-    private static Map<String, Object> refundOutboxFields(RefundOrderEntity refund) {
-        Map<String, Object> fields = new LinkedHashMap<>();
-        fields.put("refundId", refund.getRefundId());
-        fields.put("refundType", REFUND_TYPE_ABNORMAL);
-        fields.put("refundAmountMinor", refund.getAmountMinor());
-        return fields;
-    }
-
-    /**
-     * Creates the refund aggregate for an item refund and deducts the item's refundable quantity
-     * and amount. The FSM guard has already checked the requested quantity and money against the
-     * snapshot; the CAS here closes the race with any concurrent mutation.
-     */
-    private Map<String, Object> initiateItemRefund(
-            OrderSnapshot snapshot, TriggerCommand command, Map<String, Object> detail) {
-        RefundCommand refundCommand = command.refund();
-        if (refundCommand == null
-                || refundCommand.itemId() == null
-                || refundCommand.qty() == null
-                || refundCommand.effectiveAmountMinor() == null
-                || refundCommand.effectiveRefundId() == null) {
-            throw new IllegalArgumentException("Item refund command is incomplete");
-        }
-        long itemId = refundCommand.itemId();
-        int qty = refundCommand.qty();
-        long amountMinor = refundCommand.effectiveAmountMinor();
-        OrderItemSnapshot item =
-                snapshot.items().stream()
-                        .filter(candidate -> candidate.id() == itemId)
-                        .findFirst()
-                        .orElseThrow(
-                                () -> new IllegalArgumentException("Unknown order item: " + itemId));
-
-        if (orderItems.casRefund(itemId, qty, amountMinor, item.version()) != 1) {
-            throw new RetryablePipelineException(
-                    "Refund deduction conflicted for order "
-                            + snapshot.orderNo()
-                            + " item "
-                            + itemId);
-        }
-
-        RefundOrderEntity refund = new RefundOrderEntity();
-        refund.setRefundId(refundCommand.effectiveRefundId());
-        refund.setOrder(entityManager.getReference(OrderEntity.class, snapshot.id()));
-        refund.setItem(entityManager.getReference(OrderItemEntity.class, itemId));
-        refund.setAmountMinor(amountMinor);
-        refund.setRefundedQty(qty);
-        refund.setStatus(RefundStatus.IN_FLIGHT);
-        refunds.saveAndFlush(refund);
-
-        Map<String, Object> fields = new LinkedHashMap<>();
-        fields.put("refundId", refund.getRefundId());
-        fields.put("refundType", REFUND_TYPE_ITEM);
-        fields.put("refundAmountMinor", refund.getAmountMinor());
-        fields.put("refundItemId", itemId);
-        fields.put("refundedQty", qty);
-        detail.putAll(fields);
-        return fields;
-    }
-
-    /** Marks the callback's refund as settled; the FSM already decided the order target. */
-    private void recordRefundSettlement(TriggerCommand command, Map<String, Object> detail) {
-        RefundCommand refundCommand = command.refund();
-        if (refundCommand == null) {
-            return;
-        }
-        String refundId = refundCommand.effectiveRefundId();
-        Long settledAmountMinor = refundCommand.effectiveAmountMinor();
-        if (refundId == null || settledAmountMinor == null) {
-            return;
-        }
-        RefundOrderEntity refund = refunds.findByRefundId(refundId).orElse(null);
-        if (refund == null) {
-            alerts.raise("REFUND_SETTLEMENT_UNKNOWN", detail);
-            return;
-        }
-        refund.setStatus(RefundStatus.REFUND_SUCCESS);
-        refund.setSettledAmountMinor(settledAmountMinor);
-        refund.setFailureCode(null);
-        refunds.saveAndFlush(refund);
-        detail.put("refundId", refundId);
-        detail.put("refundSettledAmountMinor", settledAmountMinor);
-        detail.put("refundStatus", RefundStatus.REFUND_SUCCESS.name());
-    }
-
-    /**
-     * Records the gateway failure code. A retryable failure leaves the refund in flight; a
-     * non-retryable rejection or retry exhaustion marks the refund rejected.
-     */
-    private void recordRefundFailure(TriggerCommand command, Map<String, Object> detail) {
-        RefundCommand refundCommand = command.refund();
-        if (refundCommand == null) {
-            return;
-        }
-        String refundId = refundCommand.effectiveRefundId();
-        if (refundId == null) {
-            return;
-        }
-        RefundOrderEntity refund = refunds.findByRefundId(refundId).orElse(null);
-        if (refund == null) {
-            alerts.raise("REFUND_FAILURE_UNKNOWN", detail);
-            return;
-        }
-        String failureCode = refundCommand.failureCode();
-        refund.setFailureCode(failureCode);
-        if (command.event() == OrderEvent.REFUND_REJECTED
-                || command.event() == OrderEvent.REFUND_FAILED_EXHAUSTED) {
-            refund.setStatus(RefundStatus.REFUND_REJECTED);
-        }
-        refunds.saveAndFlush(refund);
-        detail.put("refundId", refundId);
-        detail.put("failureCode", failureCode);
-        detail.put("refundStatus", refund.getStatus().name());
-    }
-
-    /**
-     * Allocates the actual paid amount across the order items pro-rata.
-     *
-     * <p>Weights are item totals (unit price times quantity), so discounts and price adjustments
-     * are spread proportionally. The {@link AmountAllocator} guarantee means the shares sum exactly
-     * to the paid amount. The order lock makes the read-modify-write safe.
-     */
-    private void allocatePaidAmount(
-            OrderSnapshot snapshot, Claimed claimed, Map<String, Object> detail) {
-        Long paidAmountMinor = claimed.paidAmountMinor();
-        if (paidAmountMinor == null) {
-            return;
-        }
-        List<OrderItemEntity> items = orderItems.findByOrderId(snapshot.id());
-        if (items.isEmpty()) {
-            return;
-        }
-        List<Long> weights =
-                items.stream()
-                        .map(
-                                item -> {
-                                    long weight =
-                                            Math.multiplyExact(
-                                                    item.getUnitPriceMinor(), (long) item.getQty());
-                                    return weight > 0 ? weight : (long) item.getQty();
-                                })
-                        .toList();
-        List<Long> shares = AmountAllocator.allocate(paidAmountMinor, weights);
-        for (int i = 0; i < items.size(); i++) {
-            OrderItemEntity item = items.get(i);
-            item.setRefundableQty(item.getQty());
-            item.setRefundableAmountMinor(shares.get(i));
-        }
-        orderItems.saveAllAndFlush(items);
-        detail.put("allocatedPaidAmountMinor", paidAmountMinor);
     }
 
     private static Map<String, Object> detail(
@@ -806,20 +518,6 @@ public class PaymentPipeline {
      * <p>A rollback skips the callback, and the delayed sweep remains the fallback when delivery
      * fails or the process crashes after commit.
      */
-    private void registerAfterCommitDispatch(long outboxId) {
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(
-                    new TransactionSynchronization() {
-                        @Override
-                        public void afterCommit() {
-                            afterCommitDispatcher
-                                    .getObject()
-                                    .dispatchAfterCommitAsync(outboxId);
-                        }
-                    });
-        }
-    }
-
     /** Claimed payment facts from a callback payload or a gateway observation. */
     private record Claimed(
             Long paidAmountMinor,

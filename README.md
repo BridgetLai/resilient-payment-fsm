@@ -63,6 +63,9 @@ Webhook callbacks are routed by channel path: `/api/v1/webhooks/{channel}/pay` a
 canonical string, signature verification, and payload mapping; the controller receives normalized
 payloads only. The legacy `/pay` and `/refund` paths use the default channel.
 
+Every `ActionType` has exactly one `ActionHandler` bean. `ActionHandlerRegistry` fails application
+startup if a handler is missing or duplicated, so an action can never be silently skipped.
+
 ## Build and test
 
 ```bash
