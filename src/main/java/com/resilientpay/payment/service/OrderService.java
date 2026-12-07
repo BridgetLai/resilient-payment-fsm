@@ -168,13 +168,15 @@ public class OrderService {
             items.add(item);
         }
 
+        GatewayProperties.ChannelConfig channel = gatewayProperties.channel(command.channel());
         OrderEntity order = new OrderEntity();
         order.setOrderNo(command.orderNo());
-        order.setMerchantId(gatewayProperties.getMerchantId());
+        order.setMerchantId(channel.getMerchantId());
+        order.setChannel(command.channel());
         order.setStoreId(command.storeId());
         order.setTerminalId(command.terminalId());
         order.setBasketId(command.basketId());
-        order.setCurrency(command.currency());
+        order.setCurrency(channel.getCurrency());
         order.setOrderAmountMinor(totalMinor);
         order.setStatus(OrderState.PAYING);
         order.setNeedReconcile(false);
@@ -252,7 +254,8 @@ public class OrderService {
                 Objects.equals(existing.getStoreId(), command.storeId())
                         && Objects.equals(existing.getTerminalId(), command.terminalId())
                         && Objects.equals(existing.getBasketId(), command.basketId())
-                        && Objects.equals(existing.getCurrency(), command.currency());
+                        && Objects.equals(existing.getCurrency(), command.currency())
+                        && Objects.equals(existing.getChannel(), command.channel());
         if (!sameHeader || !sameItems(existing.getId(), command.items())) {
             throw new DuplicateOrderException(command.orderNo());
         }
@@ -299,7 +302,7 @@ public class OrderService {
         if (command.currency() == null || command.currency().length() != 3) {
             throw new InvalidOrderException("currency must be a three-letter ISO code");
         }
-        if (!command.currency().equals(gatewayProperties.getCurrency())) {
+        if (!command.currency().equals(gatewayProperties.channel(command.channel()).getCurrency())) {
             throw new InvalidOrderException(
                     "Unsupported currency " + command.currency());
         }

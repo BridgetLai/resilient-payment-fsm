@@ -97,12 +97,17 @@ Request:
   "terminalId": "T07",
   "basketId": "3f2a6c1e-6f4e-4b0e-9a7d-0c1d2e3f4a5b",
   "currency": "CNY",
+  "channel": "jdpay",
   "items": [
     {"sku": "SKU-1001", "qty": 2},
     {"sku": "SKU-2007", "qty": 1}
   ]
 }
 ```
+
+`channel` is optional and defaults to the configured default channel. The router selects that
+channel's gateway adapter; each channel has its own merchant, currency, mode, and timeout
+configuration.
 
 The server resolves prices from the catalog, computes the amount, reserves the local store pool
 under `PHYSICAL_PRIORITY`, inserts the order in `PAYING`, calls the gateway for a payment code, and
@@ -138,6 +143,7 @@ Response `200 OK`:
 ```json
 {
   "orderNo": "S001-T07-20261203-0001",
+  "channel": "jdpay",
   "storeId": "S001",
   "terminalId": "T07",
   "status": "PARTIAL_REFUNDED",

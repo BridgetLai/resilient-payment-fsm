@@ -38,6 +38,7 @@ public class OrderMapper {
                 entity.getId() == null ? 0L : entity.getId(),
                 entity.getOrderNo(),
                 entity.getMerchantId(),
+                entity.getChannel(),
                 entity.getStoreId(),
                 entity.getTerminalId(),
                 entity.getBasketId(),

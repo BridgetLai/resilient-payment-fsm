@@ -12,6 +12,7 @@ import java.util.List;
  * @param id order identifier
  * @param orderNo business order number
  * @param merchantId merchant identifier
+ * @param channel payment channel code
  * @param storeId store identifier
  * @param terminalId POS terminal identifier
  * @param basketId basket identifier
@@ -32,6 +33,7 @@ public record OrderSnapshot(
         long id,
         String orderNo,
         String merchantId,
+        String channel,
         String storeId,
         String terminalId,
         String basketId,

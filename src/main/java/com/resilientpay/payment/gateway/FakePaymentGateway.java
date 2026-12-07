@@ -27,7 +27,7 @@ import org.springframework.stereotype.Component;
  * is accepted.
  */
 @Component
-public class FakePaymentGateway implements PaymentGatewayClient {
+public class FakePaymentGateway implements PaymentGatewayAdapter {
 
     private final Clock clock;
     private final GatewayProperties properties;
@@ -55,6 +55,11 @@ public class FakePaymentGateway implements PaymentGatewayClient {
         this.clock = Objects.requireNonNull(clock, "clock");
         this.properties = Objects.requireNonNull(properties, "properties");
         this.mode = new AtomicReference<>(properties.getMode());
+    }
+
+    @Override
+    public String channel() {
+        return properties.getDefaultChannel();
     }
 
     @Override

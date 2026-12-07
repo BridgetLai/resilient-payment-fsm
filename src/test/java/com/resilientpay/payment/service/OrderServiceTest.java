@@ -183,6 +183,37 @@ class OrderServiceTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void channelIsPersistedAndMustMatchOnDuplicateOrderNo() {
+        var jdpay =
+                new OrderCommand(
+                        orderNo,
+                        store,
+                        "T01",
+                        basket,
+                        "CNY",
+                        List.of(new ItemCommand("SKU-1", 1)),
+                        "cashier-1",
+                        "jdpay");
+
+        var created = orders.create(jdpay);
+
+        assertThat(created.channel()).isEqualTo("jdpay");
+
+        var changed =
+                new OrderCommand(
+                        orderNo,
+                        store,
+                        "T01",
+                        basket,
+                        "CNY",
+                        List.of(new ItemCommand("SKU-1", 1)),
+                        "cashier-1",
+                        "wechat");
+        assertThatThrownBy(() -> orders.create(changed))
+                .isInstanceOf(DuplicateOrderException.class);
+    }
+
+    @Test
     void inv2_oversizedSkuIsRejectedBeforeTheDatabase() {
         var oversized =
                 new OrderCommand(

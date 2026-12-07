@@ -38,6 +38,26 @@ transactional outboxes, reconciliation schedulers, audit relay, and the POS/webh
 APIs are implemented. The demo profile exposes deterministic simulation endpoints for end-to-end
 runs.
 
+## Multi-channel gateway routing
+
+`PaymentGatewayClient` is the core port. Every channel implements `PaymentGatewayAdapter` and keeps
+its vendor DTOs, signatures, and error codes inside the adapter. `PaymentGatewayRouter` selects the
+adapter from the order's `channel`; an unknown channel falls back to `gateway.default-channel`.
+
+```yaml
+gateway:
+  default-channel: default
+  channels:
+    jdpay:
+      merchant-id: M001
+      currency: CNY
+      mode: UP
+      query-timeout: 3s
+```
+
+Adding a channel means adding an adapter bean and its configuration; the FSM, payment pipeline, and
+outbox do not change. The demo profile uses `FakePaymentGateway` as the default adapter.
+
 ## Build and test
 
 ```bash

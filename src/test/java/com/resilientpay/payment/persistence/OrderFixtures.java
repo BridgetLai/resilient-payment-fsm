@@ -27,6 +27,7 @@ public final class OrderFixtures {
         OrderEntity order = new OrderEntity();
         order.setOrderNo(orderNo);
         order.setMerchantId("M001");
+        order.setChannel("default");
         order.setStoreId("S001");
         order.setTerminalId("T01");
         order.setBasketId("basket-" + orderNo);

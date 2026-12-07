@@ -58,6 +58,7 @@ class DomainModelTest {
                 1L,
                 "S001-T07-20261203-0001",
                 "M001",
+                "default",
                 "S001",
                 "T07",
                 "B001",

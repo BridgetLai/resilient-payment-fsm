@@ -627,6 +627,10 @@ components:
         currency:
           type: string
           enum: [CNY]
+        channel:
+          type: string
+          maxLength: 32
+          description: Optional gateway channel; defaults to the configured default channel.
         items:
           type: array
           minItems: 1
@@ -720,6 +724,8 @@ components:
       required: [orderNo, storeId, terminalId, status, amount, version, items]
       properties:
         orderNo:
+          type: string
+        channel:
           type: string
         storeId:
           type: string

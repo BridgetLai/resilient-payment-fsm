@@ -82,7 +82,8 @@ public class PosOrderController {
                                 body.items().stream()
                                         .map(item -> new ItemCommand(item.sku(), item.qty()))
                                         .toList(),
-                                actor(principal)));
+                                actor(principal),
+                                body.channel()));
         OrderSnapshot order = result.order();
         PaymentInfo payment =
                 result.qrCode() == null

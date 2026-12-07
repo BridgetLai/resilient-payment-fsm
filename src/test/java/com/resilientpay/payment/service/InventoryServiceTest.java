@@ -218,6 +218,7 @@ class InventoryServiceTest extends AbstractIntegrationTest {
                     entity.getId(),
                     entity.getOrderNo(),
                     entity.getMerchantId(),
+                    entity.getChannel(),
                     entity.getStoreId(),
                     entity.getTerminalId(),
                     entity.getBasketId(),

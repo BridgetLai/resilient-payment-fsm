@@ -48,5 +48,9 @@ public abstract class AbstractIntegrationTest {
         registry.add("payment.scheduler.enabled", () -> "false");
         registry.add("outbox.after-commit.async-enabled", () -> "false");
         registry.add("security.token-secret", () -> "test-token-secret");
+        // Many Spring contexts share one MySQL container; keep each pool small so the server's
+        // connection limit is not exhausted by idle pools from earlier test classes.
+        registry.add("spring.datasource.hikari.maximum-pool-size", () -> "4");
+        registry.add("spring.datasource.hikari.minimum-idle", () -> "1");
     }
 }

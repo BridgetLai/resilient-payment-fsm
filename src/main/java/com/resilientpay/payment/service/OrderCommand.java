@@ -16,6 +16,7 @@ import java.util.List;
  * @param currency ISO 4217 currency code
  * @param items requested lines with SKU and quantity
  * @param actor cashier or terminal that created the order
+ * @param channel payment channel code, or {@code null} for the default channel
  */
 public record OrderCommand(
         String orderNo,
@@ -24,9 +25,33 @@ public record OrderCommand(
         String basketId,
         String currency,
         List<ItemCommand> items,
-        String actor) {
+        String actor,
+        String channel) {
 
     public OrderCommand {
         items = items == null ? List.of() : List.copyOf(items);
+        channel = channel == null || channel.isBlank() ? "default" : channel;
+    }
+
+    /**
+     * Creates a command for the default payment channel.
+     *
+     * @param orderNo merchant order number
+     * @param storeId store identifier
+     * @param terminalId terminal identifier
+     * @param basketId basket identifier
+     * @param currency ISO 4217 currency code
+     * @param items requested lines
+     * @param actor cashier or terminal
+     */
+    public OrderCommand(
+            String orderNo,
+            String storeId,
+            String terminalId,
+            String basketId,
+            String currency,
+            List<ItemCommand> items,
+            String actor) {
+        this(orderNo, storeId, terminalId, basketId, currency, items, actor, "default");
     }
 }

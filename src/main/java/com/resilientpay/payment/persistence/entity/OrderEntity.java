@@ -38,6 +38,9 @@ public class OrderEntity {
     @Column(name = "merchant_id", nullable = false, length = 64)
     private String merchantId;
 
+    @Column(name = "channel", nullable = false, length = 32)
+    private String channel = "default";
+
     @Column(name = "store_id", nullable = false, length = 64)
     private String storeId;
 
@@ -109,6 +112,14 @@ public class OrderEntity {
 
     public String getMerchantId() {
         return merchantId;
+    }
+
+    public String getChannel() {
+        return channel;
+    }
+
+    public void setChannel(String channel) {
+        this.channel = channel;
     }
 
     public void setMerchantId(String merchantId) {

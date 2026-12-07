@@ -292,6 +292,7 @@ final class TransitionContextFixture {
                 orderId,
                 orderNo,
                 merchantId,
+                "default",
                 storeId,
                 terminalId,
                 basketId,

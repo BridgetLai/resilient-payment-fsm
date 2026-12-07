@@ -37,6 +37,7 @@ public final class PosDtos {
             @NotBlank @Size(max = 32) String terminalId,
             @NotBlank @Size(max = 64) String basketId,
             @NotBlank @Pattern(regexp = "CNY") String currency,
+            @Size(max = 32) String channel,
             @NotEmpty @Size(max = 100) List<@Valid OrderItemRequest> items) {}
 
     /** Payment code details returned only while the order is still paying. */
@@ -61,6 +62,7 @@ public final class PosDtos {
     /** Full order snapshot response. */
     public record OrderResponse(
             String orderNo,
+            String channel,
             String storeId,
             String terminalId,
             OrderState status,
@@ -82,6 +84,7 @@ public final class PosDtos {
                     order.refunds().stream().map(refund -> refundView(order, refund)).toList();
             return new OrderResponse(
                     order.orderNo(),
+                    order.channel(),
                     order.storeId(),
                     order.terminalId(),
                     order.status(),
