@@ -1083,6 +1083,19 @@
       </table>
     </div>
     <div class="callout">
+      <strong>AMOUNT_MISMATCH is intentionally absent.</strong> Item refunds are rejected in that
+      state; resolve the mismatch with an approval first, which moves the order to
+      <code class="inline">ABNORMAL_REFUNDING</code> and refunds the actual paid amount. A refund
+      callback that arrives in <code class="inline">PAYING</code>,
+      <code class="inline">AMOUNT_MISMATCH</code>, or another pre-refund state is an anomaly: keep
+      the state, store the callback for replay, audit it, and raise P1.
+      <br><br>
+      中文：金额不一致状态不允许 item 退款；先走 <code class="inline">RESOLVE_MISMATCH</code>
+      转 <code class="inline">ABNORMAL_REFUNDING</code>，按实际支付金额全额退款。退款回调打到
+      <code class="inline">PAYING</code> / <code class="inline">AMOUNT_MISMATCH</code> 等未退款状态时，
+      保持原状态、留存回调、写审计并触发 P1。
+    </div>
+    <div class="callout">
       The table is the authority, but the guards come from <code class="inline">RefundGuards</code>:
       quantity and money are checked together, and a quantity/money disagreement goes to
       <code class="inline">REFUND_MANUAL_REQUIRED</code> with a P1 alert — never a silent success.

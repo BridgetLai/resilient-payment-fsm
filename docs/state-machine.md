@@ -168,6 +168,8 @@ These are intentional. They must be covered by tests so that no code path turns 
 | `PAYING`, `PAY_FAILED` | `MANUAL_CANCEL` while the gateway is unreachable | No state change; return a retryable error so the operator retries or escalates to `FORCE_CLOSE`. | 5 |
 | `PAYING`, `AMOUNT_MISMATCH`, `PAY_FAILED`, `CLOSED`, `EXPIRED`, `FORCE_CLOSED`, `ABNORMAL_REFUNDING`, `FULL_REFUNDED`, `REFUND_MANUAL_REQUIRED` | `APPLY_ITEM_REFUND` | Reject; item refunds require a settled payment with no abnormal refund in flight. | 12 |
 | `REFUNDING`, `ABNORMAL_REFUNDING`, `REFUND_MANUAL_REQUIRED` | `REFUND_CALLBACK_SUCCESS` with an unknown `refund_id` or a mismatched amount | No state change; store the callback for replay and raise a P1 alert. | 13 |
+| `PAYING`, `AMOUNT_MISMATCH`, `PAY_FAILED`, `CLOSED`, `EXPIRED`, `FORCE_CLOSED` | any refund event (`REFUND_CALLBACK_SUCCESS`, `REFUND_CALLBACK_FAILED`, `REFUND_REJECTED`, `REFUND_FAILED_EXHAUSTED`) | No state change; store the callback for replay, audit it, and raise a P1 alert. No refund should exist before an order has a settled payment. | 13 |
+| `PAID`, `PARTIAL_REFUNDED`, `FULL_REFUNDED`, `REFUND_MANUAL_REQUIRED` | refund failure, rejection, or exhaustion | No state change; store the callback for replay, audit it, and raise a P1 alert. A failure cannot belong to an in-flight refund. | 13 |
 | `FORCE_CLOSED`, `EXPIRED` | `STATUS_CHECK` exhausted | Keep current state with `need_reconcile = true`, mark the outbox record `DEAD_LETTER`, raise a P1 reconciliation alert. | 16 |
 
 ### Idempotent absorption

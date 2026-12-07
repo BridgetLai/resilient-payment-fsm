@@ -225,6 +225,21 @@ class RefundServiceTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void rule13_refundCallbackWhilePayingKeepsStateAndAlerts() {
+        // Given
+        OrderEntity order = orders.saveAndFlush(newOrder(OrderState.PAYING));
+
+        // When
+        TransitionResult result =
+                refunds.onRefundCallback(success(order, "RF-orphan", FIRST_ITEM_AMOUNT_MINOR));
+
+        // Then
+        assertThat(result.status()).isEqualTo(OrderState.PAYING);
+        assertThat(reload(order).getStatus()).isEqualTo(OrderState.PAYING);
+        assertThat(alerts.contains("REFUND_CALLBACK_UNMATCHED")).isTrue();
+    }
+
+    @Test
     void rule13_unknownRefundIdChangesNoStateAndAlerts() {
         // Given
         SeededRefund fixture = refundingOrderWithItemRefund();

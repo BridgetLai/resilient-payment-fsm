@@ -13,7 +13,7 @@ Status legend:
 - `GAP` — no test, or the code path does not exist yet.
 
 Coverage in this file is **decision-level** unless the row says otherwise. Pipeline, HTTP, and
-scheduler integration are tracked in §5. Current suite: 275 tests.
+scheduler integration are tracked in §5. Current suite: 278 tests.
 
 ---
 
@@ -76,6 +76,8 @@ scheduler integration are tracked in §5. Current suite: 275 tests.
 | `PAYING`, `PAY_FAILED` | `MANUAL_CANCEL` unreachable | same state, retryable | `rule5d_manualCancelWhileGatewayUnreachableIsRetryable` | COVERED |
 | 9 ineligible states | `APPLY_ITEM_REFUND` | reject | `rule12_itemRefundRejectedForIneligibleStates` | COVERED |
 | `REFUNDING`, `ABNORMAL_REFUNDING`, `REFUND_MANUAL_REQUIRED` | refund callback unknown id / mismatched amount | same state + P1 | `rule13_unknownRefundIdChangesNoStateAndAlerts`, `rule13_mismatchedAmountChangesNoStateAndAlerts`, `rule13f_unknownRefundIdInSettledStatesRaisesAlert`, `rule13f_mismatchedAmountInSettledStatesRaisesAlert`, `rule15a_unknownRefundIdAlertsWithoutRecording`, `rule15a_mismatchedAmountAlertsWithoutRecording` | PARTIAL — `ABNORMAL_REFUNDING` unknown-id branch untested |
+| `PAYING`, `AMOUNT_MISMATCH`, `PAY_FAILED`, `CLOSED`, `EXPIRED`, `FORCE_CLOSED` | any refund event | same state + P1 | `rule13_unexpectedRefundCallbacksInPaymentStatesRaiseAlert`, `rule13_refundCallbackWhilePayingKeepsStateAndAlerts` | COVERED |
+| `PAID`, `PARTIAL_REFUNDED`, `FULL_REFUNDED`, `REFUND_MANUAL_REQUIRED` | refund failure / rejection / exhaustion | same state + P1 | `rule13_unexpectedRefundFailuresInSettledStatesRaiseAlert` | COVERED |
 | `FORCE_CLOSED`, `EXPIRED` | `STATUS_CHECK` exhausted | same state + reconcile + P1 | `rule16f_terminalStatusCheckExhaustedKeepsState` | COVERED |
 | any | undefined state/event pair | reject unsupported | `undefinedStateEventPairIsRejectedAsUnsupported` | COVERED |
 

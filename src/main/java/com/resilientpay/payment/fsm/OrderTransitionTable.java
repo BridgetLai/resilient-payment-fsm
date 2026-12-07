@@ -263,6 +263,45 @@ public final class OrderTransitionTable {
         registerRefundSettlement(table);
         registerRefundFailures(table);
         registerManualRefundResolution(table);
+        registerUnexpectedRefundCallbacks(table);
+    }
+
+    /**
+     * Refund events are only meaningful after a refund exists. In payment states, or in settled
+     * states without a matching in-flight refund, they are contradictory: keep the state, audit,
+     * and raise a P1 alert; never move money based on an orphan callback.
+     */
+    private static void registerUnexpectedRefundCallbacks(
+            Map<OrderState, Map<OrderEvent, List<Transition>>> table) {
+        for (OrderState from :
+                List.of(
+                        PAYING,
+                        AMOUNT_MISMATCH,
+                        PAY_FAILED_STATE,
+                        CLOSED,
+                        EXPIRED,
+                        FORCE_CLOSED)) {
+            for (OrderEvent event :
+                    List.of(
+                            REFUND_CALLBACK_SUCCESS,
+                            REFUND_CALLBACK_FAILED,
+                            REFUND_REJECTED,
+                            REFUND_FAILED_EXHAUSTED)) {
+                same(table, from, event, ALWAYS, ANOMALY_ALERT, ANOMALY_ACTIONS,
+                        R13_INVALID_CALLBACK);
+            }
+        }
+        for (OrderState from :
+                List.of(PAID, PARTIAL_REFUNDED, FULL_REFUNDED, REFUND_MANUAL_REQUIRED)) {
+            for (OrderEvent event :
+                    List.of(
+                            REFUND_CALLBACK_FAILED,
+                            REFUND_REJECTED,
+                            REFUND_FAILED_EXHAUSTED)) {
+                same(table, from, event, ALWAYS, ANOMALY_ALERT, ANOMALY_ACTIONS,
+                        R13_INVALID_CALLBACK);
+            }
+        }
     }
 
     private static void reconciliationTransitions(

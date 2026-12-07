@@ -14,6 +14,7 @@ import static com.resilientpay.payment.domain.order.OrderEvent.REFUND_REJECTED;
 import static com.resilientpay.payment.domain.order.OrderEvent.STATUS_CHECK;
 import static com.resilientpay.payment.domain.order.OrderState.ABNORMAL_REFUNDING;
 import static com.resilientpay.payment.domain.order.OrderState.AMOUNT_MISMATCH;
+import static com.resilientpay.payment.domain.order.OrderState.CLOSED;
 import static com.resilientpay.payment.domain.order.OrderState.EXPIRED;
 import static com.resilientpay.payment.domain.order.OrderState.FORCE_CLOSED;
 import static com.resilientpay.payment.domain.order.OrderState.FULL_REFUNDED;
@@ -168,6 +169,43 @@ class RefundTransitionMatrixTest {
                 .settledRefund(6400).paidAmount(12800).refundableQty(1).build());
         assertThat(decision.outcome()).isEqualTo(MOVE);
         assertThat(decision.target()).isEqualTo(PARTIAL_REFUNDED);
+    }
+
+    @Test
+    void rule13_unexpectedRefundCallbacksInPaymentStatesRaiseAlert() {
+        for (OrderState from :
+                List.of(PAYING, AMOUNT_MISMATCH, PAY_FAILED, CLOSED, EXPIRED, FORCE_CLOSED)) {
+            for (var event :
+                    List.of(
+                            REFUND_CALLBACK_SUCCESS,
+                            REFUND_CALLBACK_FAILED,
+                            REFUND_REJECTED,
+                            REFUND_FAILED_EXHAUSTED)) {
+                var decision = engine.decide(from, event, ctx().build());
+                assertThat(decision.outcome()).isEqualTo(SAME_STATE);
+                assertThat(decision.kind()).isEqualTo(ANOMALY_ALERT);
+                assertThat(decision.target()).isEqualTo(from);
+                assertThat(decision.actions()).contains(RAISE_ALERT);
+            }
+        }
+    }
+
+    @Test
+    void rule13_unexpectedRefundFailuresInSettledStatesRaiseAlert() {
+        for (OrderState from :
+                List.of(PAID, PARTIAL_REFUNDED, FULL_REFUNDED, REFUND_MANUAL_REQUIRED)) {
+            for (var event :
+                    List.of(
+                            REFUND_CALLBACK_FAILED,
+                            REFUND_REJECTED,
+                            REFUND_FAILED_EXHAUSTED)) {
+                var decision = engine.decide(from, event, ctx().build());
+                assertThat(decision.outcome()).isEqualTo(SAME_STATE);
+                assertThat(decision.kind()).isEqualTo(ANOMALY_ALERT);
+                assertThat(decision.target()).isEqualTo(from);
+                assertThat(decision.actions()).contains(RAISE_ALERT);
+            }
+        }
     }
 
     @Test
