@@ -735,6 +735,73 @@
 
   <section>
     <div class="section-head">
+      <div class="eyebrow">Action dispatch</div>
+      <h2>One handler per action</h2>
+      <p>The FSM returns a set of business actions. A registry maps each
+        <code class="inline">ActionType</code> to exactly one handler, and startup fails if a
+        handler is missing or duplicated. The pipeline never grows another switch statement.</p>
+    </div>
+
+    <figure>
+      <div class="fig-title">Figure 5 — action handler registry</div>
+      <svg viewBox="0 0 1000 460" role="img" aria-label="Flowchart: FSM actions go to the ActionHandlerRegistry, which resolves exactly one handler per ActionType; the handler receives an ActionContext and calls inventory, outbox, order repository, or alert services.">
+        <defs>
+          <marker id="a-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--muted)"/></marker>
+          <marker id="a-arrow-green" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--green)"/></marker>
+          <marker id="a-arrow-red" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--red)"/></marker>
+        </defs>
+
+        <rect class="flow-node" x="330" y="0" width="260" height="40" rx="8"/>
+        <text class="flow-text" x="460" y="18" text-anchor="middle">startup validation</text>
+        <text class="flow-sub" x="460" y="32" text-anchor="middle">every ActionType has exactly one handler</text>
+
+        <rect class="flow-node reject" x="660" y="0" width="260" height="40" rx="8"/>
+        <text class="flow-text" x="790" y="18" text-anchor="middle">missing / duplicate</text>
+        <text class="flow-sub" x="790" y="32" text-anchor="middle">application fails to start</text>
+
+        <rect class="flow-node start" x="40" y="70" width="220" height="60" rx="9"/>
+        <text class="flow-text" x="150" y="96" text-anchor="middle">FSM decision</text>
+        <text class="flow-sub" x="150" y="112" text-anchor="middle">Set&lt;ActionType&gt;</text>
+
+        <rect class="flow-node commit" x="330" y="70" width="260" height="60" rx="9"/>
+        <text class="flow-text" x="460" y="96" text-anchor="middle">ActionHandlerRegistry</text>
+        <text class="flow-sub" x="460" y="112" text-anchor="middle">ActionType -&gt; one handler</text>
+
+        <rect class="flow-node action" x="660" y="70" width="260" height="60" rx="9"/>
+        <text class="flow-text" x="790" y="96" text-anchor="middle">ActionHandler</text>
+        <text class="flow-sub" x="790" y="112" text-anchor="middle">execute(ActionContext)</text>
+
+        <rect class="flow-node" x="330" y="190" width="260" height="60" rx="9"/>
+        <text class="flow-text" x="460" y="216" text-anchor="middle">ActionContext</text>
+        <text class="flow-sub" x="460" y="232" text-anchor="middle">order · event · decision · refund</text>
+
+        <rect class="flow-node" x="660" y="290" width="260" height="60" rx="9"/>
+        <text class="flow-text" x="790" y="316" text-anchor="middle">Action implementation</text>
+        <text class="flow-sub" x="790" y="332" text-anchor="middle">Inventory · Outbox · Order repo · Alert</text>
+
+        <path class="flow-edge" marker-end="url(#a-arrow)" d="M260,100 L330,100"/>
+        <path class="flow-edge" marker-end="url(#a-arrow)" d="M590,100 L660,100"/>
+        <path class="flow-edge green" marker-end="url(#a-arrow-green)" d="M460,40 L460,70"/>
+        <path class="flow-edge no" marker-end="url(#a-arrow-red)" d="M590,20 L660,20"/>
+        <text class="flow-label green" x="468" y="60">ok</text>
+        <text class="flow-label red" x="616" y="14">fail</text>
+
+        <path class="flow-edge" marker-end="url(#a-arrow)" d="M590,220 C630,220 630,130 660,110"/>
+        <path class="flow-edge" marker-end="url(#a-arrow)" d="M790,130 L790,290"/>
+
+        <text class="flow-label" x="40" y="400">The pipeline loops the winning action set and calls registry.execute(action, context).</text>
+        <text class="flow-label" x="40" y="420">Handlers are Spring beans; missing registrations fail fast at startup, never at request time.</text>
+      </svg>
+      <figcaption>
+        The registry is the Open/Closed seam for business actions: add an
+        <code class="inline">ActionType</code> and its handler bean, and the pipeline needs no
+        change. Duplicate or missing handlers abort startup instead of being silently skipped.
+      </figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <div class="section-head">
       <div class="eyebrow">Automatic reconciliation</div>
       <h2>Orphan refund callbacks</h2>
       <p>A refund callback that arrives before a local refund exists is stored, flagged with
