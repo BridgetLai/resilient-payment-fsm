@@ -1,0 +1,1504 @@
+<title>Resilient Payment FSM 白板图</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Patrick+Hand&amp;family=ZCOOL+KuaiLe&amp;family=Noto+Sans+SC:wght@400;500;700&amp;family=IBM+Plex+Mono:wght@400;500&amp;display=swap">
+<style>
+  :root {
+    --paper: #F3F2EA;
+    --paper-2: #FCFBF6;
+    --ink: #222A32;
+    --muted: #5C6670;
+    --line: #2A323A;
+    --blue: #2F6FB0;
+    --green: #2E7D5B;
+    --amber: #A96F14;
+    --red: #B93A2F;
+    --violet: #675A8C;
+    --grid: rgba(34, 42, 50, 0.065);
+    --font-display: "Patrick Hand", "ZCOOL KuaiLe", "Noto Sans SC", system-ui, sans-serif;
+    --font-body: "Noto Sans SC", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    color-scheme: light;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background-color: var(--paper);
+    background-image: radial-gradient(var(--grid) 1px, transparent 1px);
+    background-size: 22px 22px;
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: 16px;
+    line-height: 1.75;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 30px 44px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  a { color: var(--blue); }
+
+  .hero {
+    max-width: 1200px;
+    margin: 0 auto 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .kicker {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--muted);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .kicker .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--red); display: inline-block; }
+
+  h1 {
+    font-family: var(--font-display);
+    font-weight: 400;
+    font-size: clamp(2.2rem, 5.4vw, 3.7rem);
+    line-height: 1.05;
+    margin: 0;
+    letter-spacing: 0.01em;
+  }
+
+  .marker {
+    background: linear-gradient(transparent 64%, rgba(47, 111, 176, 0.26) 64%);
+    padding: 0 2px;
+  }
+
+  .lede {
+    max-width: 74ch;
+    margin: 0;
+    font-size: 1.02rem;
+  }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
+
+  .chip {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    border: 1.5px solid var(--line);
+    border-radius: 999px;
+    padding: 3px 11px;
+    background: var(--paper-2);
+    white-space: nowrap;
+  }
+
+  .chip.ok { border-color: var(--green); color: var(--green); }
+  .chip.warn { border-color: var(--amber); color: var(--amber); }
+  .chip.hot { border-color: var(--red); color: var(--red); }
+
+  .progress {
+    max-width: 1200px;
+    margin: 4px auto 0;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 6px 14px;
+    align-items: center;
+  }
+
+  .progress .bar {
+    height: 13px;
+    border: 2px solid var(--line);
+    border-radius: 999px;
+    background: var(--paper-2);
+    overflow: hidden;
+    grid-column: 1 / -1;
+  }
+
+  .progress .bar > span {
+    display: block;
+    height: 100%;
+    width: 66.7%;
+    background: repeating-linear-gradient(45deg, var(--blue) 0 8px, #3D7FBF 8px 16px);
+  }
+
+  .progress .label, .progress .value {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+
+  .toc {
+    max-width: 1200px;
+    margin: 20px auto 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .toc a {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    text-decoration: none;
+    color: var(--ink);
+    border: 1.5px solid rgba(42, 50, 58, 0.4);
+    border-radius: 8px;
+    padding: 3px 10px;
+    background: rgba(252, 251, 246, 0.7);
+  }
+
+  .toc a:hover { border-color: var(--blue); color: var(--blue); }
+
+  main { max-width: 1200px; margin: 24px auto 0; }
+
+  .board {
+    border: 2px solid var(--line);
+    border-radius: 20px 14px 22px 12px / 12px 22px 14px 20px;
+    background: rgba(252, 251, 246, 0.80);
+    box-shadow: 4px 5px 0 rgba(34, 42, 50, 0.10);
+    padding: clamp(16px, 3vw, 28px);
+    margin-bottom: 26px;
+    min-width: 0;
+  }
+
+  .board-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 8px 14px;
+    margin-bottom: 8px;
+  }
+
+  h2 {
+    font-family: var(--font-display);
+    font-weight: 400;
+    font-size: clamp(1.45rem, 3.2vw, 1.95rem);
+    line-height: 1.2;
+    margin: 0;
+  }
+
+  .board-head .tag {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    letter-spacing: 0.1em;
+    color: var(--muted);
+    border: 1.5px solid rgba(42, 50, 58, 0.35);
+    border-radius: 999px;
+    padding: 1px 9px;
+    white-space: nowrap;
+  }
+
+  h3 {
+    font-family: var(--font-display);
+    font-weight: 400;
+    font-size: 1.18rem;
+    margin: 22px 0 6px;
+  }
+
+  p { max-width: 74ch; margin: 0 0 10px; }
+  p.small { font-size: 14px; color: var(--muted); }
+
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.86em;
+    background: rgba(34, 42, 50, 0.065);
+    padding: 1px 5px;
+    border-radius: 5px;
+    overflow-wrap: anywhere;
+  }
+
+  .diagram { overflow-x: auto; padding: 10px 2px 2px; margin: 6px 0 0; }
+  .diagram svg { display: block; width: 100%; height: auto; }
+  .diagram.ctx svg { min-width: 760px; }
+  .diagram.layers svg { min-width: 960px; }
+  .diagram.fsm svg { min-width: 1050px; }
+  .diagram.er svg { min-width: 900px; }
+  .diagram.scenarios svg { min-width: 940px; }
+
+  figure { margin: 0; }
+
+  figcaption {
+    font-size: 12.5px;
+    color: var(--muted);
+    margin-top: 8px;
+    line-height: 1.6;
+  }
+
+  .s-title { font-family: var(--font-display); }
+  .s-mono { font-family: var(--font-mono); }
+  .s-cn { font-family: var(--font-body); }
+  .halo { paint-order: stroke; stroke: var(--paper); stroke-width: 5px; stroke-linejoin: round; }
+
+  .table-wrap { overflow-x: auto; margin-top: 10px; }
+
+  table {
+    border-collapse: collapse;
+    width: 100%;
+    min-width: 680px;
+    font-size: 14px;
+  }
+
+  th, td {
+    text-align: left;
+    vertical-align: top;
+    padding: 8px 10px;
+    border-bottom: 1px solid rgba(42, 50, 58, 0.22);
+  }
+
+  th {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--muted);
+    border-bottom: 2px solid var(--line);
+    white-space: nowrap;
+  }
+
+  td:first-child { white-space: nowrap; }
+
+  .st {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    border: 1.5px solid currentColor;
+    border-radius: 6px;
+    padding: 1px 6px;
+    white-space: nowrap;
+  }
+
+  .c-blue { color: var(--blue); }
+  .c-green { color: var(--green); }
+  .c-amber { color: var(--amber); }
+  .c-red { color: var(--red); }
+  .c-grey { color: var(--muted); }
+
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 20px;
+    margin-top: 12px;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+
+  .legend span { display: inline-flex; align-items: center; gap: 7px; }
+
+  .swatch {
+    width: 14px;
+    height: 14px;
+    border-radius: 4px;
+    border: 2px solid currentColor;
+    display: inline-block;
+  }
+
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 14px;
+    margin-top: 14px;
+  }
+
+  .card {
+    border: 1.75px solid var(--line);
+    border-radius: 14px 10px 16px 8px / 8px 16px 10px 14px;
+    background: var(--paper-2);
+    padding: 14px 16px;
+    min-width: 0;
+  }
+
+  .card h3 {
+    margin: 0 0 6px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .card .id {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    border: 1.5px solid var(--blue);
+    color: var(--blue);
+    border-radius: 6px;
+    padding: 0 6px;
+    background: rgba(47, 111, 176, 0.07);
+  }
+
+  .card p { margin: 0; font-size: 13.5px; line-height: 1.65; }
+
+  .split {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 18px;
+    margin-top: 12px;
+  }
+
+  .split > div { min-width: 0; }
+
+  .tasklist { list-style: none; padding: 0; margin: 8px 0 0; font-size: 14px; }
+
+  .tasklist li {
+    display: grid;
+    grid-template-columns: 20px 1fr;
+    gap: 8px;
+    padding: 5px 0;
+    border-bottom: 1px dashed rgba(42, 50, 58, 0.2);
+  }
+
+  .tasklist li:last-child { border-bottom: 0; }
+
+  .tasklist .mark { font-family: var(--font-mono); font-size: 12px; line-height: 1.7; }
+  .done .mark { color: var(--green); }
+  .todo .mark { color: var(--amber); }
+
+  .tasklist .what { font-family: var(--font-mono); font-size: 10.5px; color: var(--muted); display: block; }
+
+  .note {
+    border: 2px dashed var(--amber);
+    background: #FBF3DC;
+    border-radius: 12px 8px 14px 6px / 6px 14px 8px 12px;
+    padding: 12px 16px;
+    font-size: 13.5px;
+    margin-top: 16px;
+  }
+
+  .note strong { font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+
+  footer {
+    max-width: 1200px;
+    margin: 8px auto 0;
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.7;
+  }
+
+  @media (max-width: 520px) {
+    body { font-size: 15px; }
+    .board { padding: 15px 13px; }
+    .progress { grid-template-columns: 1fr; }
+    .progress .value { justify-self: start; }
+  }
+</style>
+
+<header class="hero">
+  <div class="kicker"><span class="dot"></span> offline retail POS · aggregated QR payment · 2026-12-03</div>
+  <h1><span class="marker">Resilient Payment FSM</span><br>白板图</h1>
+  <p class="lede">一个面向「离线优先」门店收银的支付与订单状态机（finite state machine, FSM）参考实现。所有外部触发都必须穿过五层防线（five-layer defence pipeline），订单状态只能由 O(1) 查表的状态机与数据库 CAS（compare-and-set）推进；钱以最小货币单位（minor units）存储，任何一次状态变化都有审计（audit）与发件箱（outbox）记录。</p>
+  <div class="chips">
+    <span class="chip">Java 21</span>
+    <span class="chip">Spring Boot 3.3.5</span>
+    <span class="chip">MySQL 8 · Redis 7</span>
+    <span class="chip">12 states · 15 events · 40 rows</span>
+    <span class="chip ok">164/164 tests green</span>
+    <span class="chip warn">16 / 24 tasks</span>
+    <span class="chip">HEAD 8bb1b07</span>
+  </div>
+</header>
+
+<div class="progress" aria-label="实现进度：24 个任务已完成 16 个">
+  <span class="label">实现进度（implementation progress）</span>
+  <span class="value">16 / 24 · Tasks 1–16 已完成</span>
+  <div class="bar"><span></span></div>
+</div>
+
+<nav class="toc" aria-label="页面目录">
+  <a href="#context">① 系统上下文</a>
+  <a href="#pipeline">② 五层防线</a>
+  <a href="#fsm">③ 订单状态机</a>
+  <a href="#data">④ 数据模型</a>
+  <a href="#invariants">⑤ 业务不变量</a>
+  <a href="#status">⑥ 当前进度</a>
+</nav>
+
+<main>
+
+  <section class="board" id="context">
+    <div class="board-head">
+      <h2>系统上下文（system context）</h2>
+      <span class="tag">read left → right</span>
+    </div>
+    <p>一家门店跑多台 POS（point of sale）终端，线上与线下同时营业、共享库存。POS 只负责建单、展示聚合二维码、取消与退款；本服务是唯一能改订单状态的地方，MySQL 是唯一事实来源（source of truth），Redis 只承担锁、幂等（idempotency）与冷却（cooldown）。</p>
+
+    <figure>
+      <div class="diagram ctx">
+        <svg viewBox="0 0 1160 660" role="img" aria-label="系统上下文图：门店内三台 POS 终端通过 REST 调用支付服务；支付服务读写 MySQL 与 Redis，调用聚合支付网关，并向中央库存异步发送短拣与对账数据。">
+          <defs>
+            <marker id="ctx-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 Z" fill="#222A32"/>
+            </marker>
+            <marker id="ctx-arrow-grey" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 Z" fill="#5C6670"/>
+            </marker>
+          </defs>
+
+          <!-- store -->
+          <rect x="24" y="40" width="320" height="560" rx="16" fill="none" stroke="#2A323A" stroke-width="2" stroke-dasharray="7 6"/>
+          <text x="44" y="74" class="s-title" font-size="19" fill="#222A32">门店 S001</text>
+          <text x="44" y="94" class="s-mono" font-size="10.5" fill="#5C6670">store · 多台 POS 终端</text>
+
+          <rect x="48" y="108" width="272" height="66" rx="7" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.8"/>
+          <text x="64" y="132" class="s-mono" font-size="12.5" font-weight="600">POS T01</text>
+          <text x="64" y="152" class="s-cn" font-size="10.5" fill="#5C6670">建单 · 展示聚合码 · 取消 · 退款</text>
+
+          <rect x="48" y="186" width="272" height="66" rx="7" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.8"/>
+          <text x="64" y="210" class="s-mono" font-size="12.5" font-weight="600">POS T02</text>
+          <text x="64" y="230" class="s-cn" font-size="10.5" fill="#5C6670">同一门店、同一库存池</text>
+
+          <rect x="48" y="264" width="272" height="66" rx="7" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.8"/>
+          <text x="64" y="288" class="s-mono" font-size="12.5" font-weight="600">POS T03</text>
+          <text x="64" y="308" class="s-cn" font-size="10.5" fill="#5C6670">离线/弱网时仍可建单</text>
+
+          <text x="48" y="360" class="s-cn" font-size="10.5" fill="#5C6670">线上、线下同时营业 → 共享库存</text>
+
+          <rect x="48" y="380" width="272" height="188" rx="9" fill="#2F6FB00D" stroke="#2F6FB0" stroke-width="1.5" stroke-dasharray="5 5"/>
+          <text x="64" y="406" class="s-cn" font-size="11.5" font-weight="600">本地门店库存池</text>
+          <text x="64" y="424" class="s-mono" font-size="10" fill="#5C6670">t_store_inventory</text>
+          <text x="64" y="450" class="s-mono" font-size="10" fill="#5C6670">available = allocated −</text>
+          <text x="64" y="466" class="s-mono" font-size="10" fill="#5C6670">  online_hold − pos_hold</text>
+          <text x="64" y="494" class="s-cn" font-size="10.5">线上占用冲突时：线下优先</text>
+          <text x="64" y="510" class="s-cn" font-size="10.5">（PHYSICAL_PRIORITY）</text>
+          <text x="64" y="536" class="s-cn" font-size="10.5" fill="#5C6670">记录短拣（shortfall）：</text>
+          <text x="64" y="554" class="s-mono" font-size="9.5" fill="#B93A2F">ONLINE_ALLOCATION_SHORTFALL</text>
+
+          <!-- service -->
+          <rect x="420" y="60" width="360" height="480" rx="16" fill="#FCFBF6" stroke="#2A323A" stroke-width="2.4"/>
+          <text x="440" y="94" class="s-mono" font-size="14" font-weight="600">resilient-payment-fsm</text>
+          <text x="440" y="114" class="s-cn" font-size="10.5" fill="#5C6670">Java 21 · Spring Boot 3.3.5 · 单模块</text>
+
+          <rect x="440" y="132" width="320" height="50" rx="7" fill="#2F6FB00D" stroke="#2F6FB0" stroke-width="1.4"/>
+          <text x="454" y="152" class="s-cn" font-size="11" font-weight="600">五层防线（第0–4层）</text>
+          <text x="454" y="169" class="s-cn" font-size="9.5" fill="#5C6670">验签 → Redis 预过滤 → 锁 → 本地事务 → 发件箱</text>
+
+          <rect x="440" y="192" width="320" height="50" rx="7" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.4"/>
+          <text x="454" y="212" class="s-cn" font-size="11" font-weight="600">纯 FSM（O(1) 查表）</text>
+          <text x="454" y="229" class="s-cn" font-size="9.5" fill="#5C6670">状态 × 事件 → 转移列表</text>
+
+          <rect x="440" y="252" width="320" height="50" rx="7" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.4"/>
+          <text x="454" y="272" class="s-cn" font-size="11" font-weight="600">建单服务 · 支付回调服务</text>
+          <text x="454" y="289" class="s-cn" font-size="9.5" fill="#5C6670">建单 / 支付回调 / 晚到支付 / 异常退款单</text>
+
+          <rect x="440" y="312" width="320" height="50" rx="7" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.4"/>
+          <text x="454" y="332" class="s-cn" font-size="11" font-weight="600">事务性发件箱（outbox）</text>
+          <text x="454" y="349" class="s-cn" font-size="9.5" fill="#5C6670">同事务写入；提交后回调 + 扫描投递</text>
+
+          <rect x="440" y="372" width="320" height="50" rx="7" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.4"/>
+          <text x="454" y="392" class="s-cn" font-size="11" font-weight="600">库存服务（InventoryService）</text>
+          <text x="454" y="409" class="s-mono" font-size="9.5" fill="#5C6670">预留 / 消耗 / 释放 + CAS</text>
+
+          <rect x="440" y="432" width="320" height="80" rx="7" fill="#FCFBF6" stroke="#A96F14" stroke-width="1.5" stroke-dasharray="5 4"/>
+          <text x="454" y="454" class="s-cn" font-size="10.5" fill="#A96F14" font-weight="600">待建（Tasks 17–24）</text>
+          <text x="454" y="472" class="s-cn" font-size="9.5" fill="#5C6670">生命周期服务 · 退款 · outbox processor</text>
+          <text x="454" y="488" class="s-cn" font-size="9.5" fill="#5C6670">调度器 · Token / 限流 · HTTP 适配器</text>
+
+          <!-- right column -->
+          <rect x="840" y="60" width="290" height="130" rx="10" fill="#FCFBF6" stroke="#2A323A" stroke-width="2"/>
+          <text x="858" y="86" class="s-title" font-size="17">聚合支付网关</text>
+          <text x="858" y="108" class="s-cn" font-size="10.5" fill="#5C6670">支付码 · 查询 · 关闭 · 退款</text>
+          <text x="858" y="127" class="s-cn" font-size="10.5" fill="#5C6670">签名回调（HMAC-SHA256 / RSA2）</text>
+          <text x="858" y="150" class="s-mono" font-size="9.5" fill="#5C6670">FakePaymentGateway（默认适配器）</text>
+
+          <rect x="840" y="230" width="290" height="130" rx="10" fill="#FCFBF6" stroke="#2A323A" stroke-width="2"/>
+          <text x="858" y="256" class="s-title" font-size="17">MySQL 8 · 唯一事实来源</text>
+          <text x="858" y="278" class="s-cn" font-size="10.5" fill="#5C6670">9 张表 · Flyway 迁移</text>
+          <text x="858" y="297" class="s-mono" font-size="9.5" fill="#5C6670">CAS：状态 + 版本条件更新</text>
+          <text x="858" y="317" class="s-cn" font-size="10.5" fill="#5C6670">金额一律 BIGINT minor units</text>
+
+          <rect x="840" y="400" width="290" height="130" rx="10" fill="#FCFBF6" stroke="#2A323A" stroke-width="2"/>
+          <text x="858" y="426" class="s-title" font-size="17">Redis 7（无 Redisson）</text>
+          <text x="858" y="448" class="s-cn" font-size="10.5" fill="#5C6670">持有者令牌锁 · SET NX PX</text>
+          <text x="858" y="467" class="s-cn" font-size="10.5" fill="#5C6670">幂等 · 退款冷却 · 随机数</text>
+          <text x="858" y="486" class="s-mono" font-size="9.5" fill="#5C6670">Lua：持有者匹配才允许删除</text>
+
+          <rect x="840" y="570" width="290" height="80" rx="10" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.8" stroke-dasharray="5 4"/>
+          <text x="858" y="596" class="s-title" font-size="15">中央库存 / 线上订单</text>
+          <text x="858" y="616" class="s-cn" font-size="9.5" fill="#5C6670">共享库存池；本仓库只产出短拣事件</text>
+          <text x="858" y="633" class="s-cn" font-size="9.5" fill="#5C6670">与对账数据（INV-9）</text>
+
+          <!-- arrows -->
+          <line x1="344" y1="260" x2="414" y2="260" stroke="#222A32" stroke-width="2" marker-end="url(#ctx-arrow)"/>
+          <text x="379" y="248" class="s-mono" font-size="10" text-anchor="middle" fill="#5C6670">REST</text>
+          <text x="379" y="282" class="s-mono" font-size="9" text-anchor="middle" fill="#5C6670">访问令牌</text>
+
+          <line x1="834" y1="110" x2="786" y2="110" stroke="#222A32" stroke-width="2" marker-end="url(#ctx-arrow)"/>
+          <text x="810" y="100" class="s-cn" font-size="9.5" text-anchor="middle" fill="#5C6670">回调</text>
+
+          <line x1="786" y1="150" x2="834" y2="150" stroke="#222A32" stroke-width="2" marker-end="url(#ctx-arrow)"/>
+          <text x="810" y="170" class="s-cn" font-size="9.5" text-anchor="middle" fill="#5C6670">调用</text>
+
+          <line x1="786" y1="295" x2="834" y2="295" stroke="#222A32" stroke-width="2" marker-start="url(#ctx-arrow)" marker-end="url(#ctx-arrow)"/>
+          <text x="810" y="285" class="s-cn" font-size="9.5" text-anchor="middle" fill="#5C6670">CAS 事务</text>
+
+          <line x1="786" y1="465" x2="834" y2="465" stroke="#222A32" stroke-width="2" marker-start="url(#ctx-arrow)" marker-end="url(#ctx-arrow)"/>
+          <text x="810" y="455" class="s-cn" font-size="9.5" text-anchor="middle" fill="#5C6670">锁 / 幂等</text>
+
+          <path d="M 700 540 C 760 540 780 596 838 600" fill="none" stroke="#5C6670" stroke-width="1.6" stroke-dasharray="6 5" marker-end="url(#ctx-arrow-grey)"/>
+          <text x="790" y="566" class="s-cn" font-size="9.5" fill="#5C6670">短拣 / 对账</text>
+        </svg>
+      </div>
+      <figcaption>图 1 · 上下文边界：POS 与网关只能通过五层防线改状态；Redis 不是事实来源；中央库存只接收异步命令与短拣事件。</figcaption>
+    </figure>
+
+    <h3>先统一叫法（术语表）</h3>
+    <p class="small">白板里优先用中文业务词；括号里的英文是代码与数据库字段名，改代码时按它对应。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>白板用词</th><th>代码 / 字段</th><th>含义</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>商户订单号</td><td><code>orderNo</code> / <code>order_no</code></td><td>POS 生成、全局唯一的商户单号，也是网关幂等键；不是数据库主键。</td></tr>
+          <tr><td>订单ID</td><td><code>orderId</code> / <code>t_order.id</code></td><td>数据库自增主键；订单锁、审计和外键都用它。</td></tr>
+          <tr><td>购物篮ID</td><td><code>basketId</code> / <code>basket_id</code></td><td>物理购物篮的标识，跨多张订单保持不变；一篮只能成功支付一次。</td></tr>
+          <tr><td>网关交易号</td><td><code>channelTxId</code> / <code>channel_tx_id</code></td><td>网关在提交支付时同步返回的渠道流水号；一张订单只对应一个。</td></tr>
+          <tr><td>商品项ID</td><td><code>itemId</code> / <code>t_order_item.id</code></td><td>订单中某一商品的数据库主键；按件退款时的锁粒度。</td></tr>
+          <tr><td>退款单号</td><td><code>refundId</code> / <code>refund_id</code></td><td>服务端生成的退款标识，同时是网关退款幂等键。</td></tr>
+          <tr><td>商品编码</td><td><code>sku</code></td><td>库存与价格目录中的商品键。</td></tr>
+          <tr><td>退款数量</td><td><code>qty</code></td><td>本次退几件；退款金额永远由服务端按可退余额计算，客户端不传金额。</td></tr>
+          <tr><td>实付金额</td><td><code>paidAmount</code> / <code>paid_amount_minor</code></td><td>回调确认的实际到账金额，以最小货币单位（minor unit）存储。</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="board" id="pipeline">
+    <div class="board-head">
+      <h2>五层防线（five-layer defence pipeline）</h2>
+      <span class="tag">read left → right</span>
+    </div>
+    <p>所有非建单触发都走同一条管道：网关回调（webhook）、定时扫描、POS 取消、店长强关、退款申请、对账结果。建单是例外：它在建单服务（<code>OrderService</code>）的一个本地事务里插入订单并预留库存，只使用第 1 层的幂等键，不经过第 0 层验签与第 2 层订单锁。</p>
+
+    <figure>
+      <div class="diagram layers">
+        <svg viewBox="0 0 1180 700" role="img" aria-label="五层防线流程图：触发进入第 0 层验签防重放，再到第 1 层 Redis 幂等与冷却，再到第 2 层持有者令牌分布式锁，再到第 3 层本地事务中的状态机、CAS、发件箱与审计，最后由第 4 层提交后回调与扫描器投递外部副作用。">
+          <defs>
+            <marker id="ly-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 Z" fill="#222A32"/>
+            </marker>
+            <marker id="ly-arrow-grey" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 Z" fill="#5C6670"/>
+            </marker>
+            <marker id="ly-arrow-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 Z" fill="#A96F14"/>
+            </marker>
+          </defs>
+
+          <text x="24" y="60" class="s-mono" font-size="10.5" letter-spacing="1.4" fill="#5C6670">触发来源</text>
+
+          <!-- trigger chips -->
+          <rect x="20" y="80" width="190" height="44" rx="7" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.6"/>
+          <text x="34" y="100" class="s-cn" font-size="11" font-weight="600">网关回调（webhook）</text>
+          <text x="34" y="116" class="s-mono" font-size="8.5" fill="#5C6670">支付 / 退款事件</text>
+
+          <rect x="20" y="132" width="190" height="44" rx="7" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.6"/>
+          <text x="34" y="152" class="s-cn" font-size="11" font-weight="600">定时扫描</text>
+          <text x="34" y="168" class="s-mono" font-size="8.5" fill="#5C6670">超时订单 / 过期</text>
+
+          <rect x="20" y="184" width="190" height="44" rx="7" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.6"/>
+          <text x="34" y="204" class="s-cn" font-size="11" font-weight="600">POS 取消</text>
+          <text x="34" y="220" class="s-mono" font-size="8.5" fill="#5C6670">收银员取消</text>
+
+          <rect x="20" y="236" width="190" height="44" rx="7" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.6"/>
+          <text x="34" y="256" class="s-cn" font-size="11" font-weight="600">店长强关</text>
+          <text x="34" y="272" class="s-mono" font-size="8.5" fill="#5C6670">店长强关 + 令牌</text>
+
+          <rect x="20" y="288" width="190" height="44" rx="7" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.6"/>
+          <text x="34" y="308" class="s-cn" font-size="11" font-weight="600">退款申请</text>
+          <text x="34" y="324" class="s-mono" font-size="8.5" fill="#5C6670">按件退款</text>
+
+          <rect x="20" y="340" width="190" height="44" rx="7" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.6"/>
+          <text x="34" y="360" class="s-cn" font-size="11" font-weight="600">对账 / 状态查询</text>
+          <text x="34" y="376" class="s-mono" font-size="8.5" fill="#5C6670">状态查询 / 对账</text>
+
+          <rect x="20" y="392" width="190" height="44" rx="7" fill="#FCFBF6" stroke="#A96F14" stroke-width="1.6" stroke-dasharray="5 4"/>
+          <text x="34" y="412" class="s-cn" font-size="11" font-weight="600" fill="#A96F14">订单创建 *</text>
+          <text x="34" y="428" class="s-mono" font-size="8.5" fill="#5C6670">建单服务本地事务</text>
+
+          <text x="24" y="470" class="s-cn" font-size="10" fill="#5C6670">* 建单不走第0层 / 第2层；</text>
+          <text x="24" y="486" class="s-cn" font-size="10" fill="#5C6670">所有触发都不直接写库。</text>
+          <text x="24" y="502" class="s-cn" font-size="10" fill="#5C6670">只有第3层的状态机 + CAS 能改状态。</text>
+
+          <line x1="210" y1="165" x2="244" y2="165" stroke="#222A32" stroke-width="1.8" marker-end="url(#ly-arrow)"/>
+
+          <!-- L0 -->
+          <rect x="250" y="80" width="180" height="170" rx="10" fill="#FCFBF6" stroke="#2A323A" stroke-width="2"/>
+          <text x="266" y="106" class="s-cn" font-size="12.5" font-weight="600">第0层 验签 / 防重放</text>
+          <text x="266" y="130" class="s-cn" font-size="9.8" fill="#5C6670">HMAC-SHA256 / RSA2</text>
+          <text x="266" y="148" class="s-cn" font-size="9.8" fill="#5C6670">常量时间比较</text>
+          <text x="266" y="166" class="s-cn" font-size="9.8" fill="#5C6670">±300 秒时间窗</text>
+          <text x="266" y="184" class="s-cn" font-size="9.8" fill="#5C6670">随机数 600 秒（Redis）</text>
+          <rect x="366" y="90" width="50" height="17" rx="8.5" fill="#2E7D5B1A" stroke="#2E7D5B" stroke-width="1.2"/>
+          <text x="391" y="102" class="s-cn" font-size="8.5" text-anchor="middle" fill="#2E7D5B">已实现</text>
+          <text x="266" y="216" class="s-cn" font-size="9" fill="#5C6670">非法签名 → 401，先于 Redis/MySQL</text>
+
+          <!-- L1 -->
+          <rect x="480" y="80" width="180" height="170" rx="10" fill="#FCFBF6" stroke="#2A323A" stroke-width="2"/>
+          <text x="496" y="106" class="s-cn" font-size="12.5" font-weight="600">第1层 Redis 预过滤</text>
+          <text x="496" y="130" class="s-mono" font-size="8.8" fill="#5C6670">SET NX EX 300（幂等）</text>
+          <text x="496" y="148" class="s-cn" font-size="9.8" fill="#5C6670">退款冷却 10 秒（仅退款）</text>
+          <text x="496" y="166" class="s-cn" font-size="9.8" fill="#5C6670">强制退款需店长令牌</text>
+          <text x="496" y="184" class="s-cn" font-size="9.8" fill="#5C6670">正向建单永不被冷却</text>
+          <rect x="596" y="90" width="46" height="17" rx="8.5" fill="#A96F141A" stroke="#A96F14" stroke-width="1.2"/>
+          <text x="619" y="102" class="s-cn" font-size="8.5" text-anchor="middle" fill="#A96F14">部分</text>
+          <text x="496" y="216" class="s-cn" font-size="9" fill="#5C6670">冷却已实现，待 Task 18 接入退款</text>
+
+          <!-- L2 -->
+          <rect x="710" y="80" width="180" height="170" rx="10" fill="#FCFBF6" stroke="#2A323A" stroke-width="2"/>
+          <text x="726" y="106" class="s-cn" font-size="12.5" font-weight="600">第2层 分布式锁</text>
+          <text x="726" y="130" class="s-mono" font-size="8.8" fill="#5C6670">SET 键 持有者 NX PX 5 秒</text>
+          <text x="726" y="148" class="s-cn" font-size="9.8" fill="#5C6670">Lua：持有者匹配才删除</text>
+          <text x="726" y="166" class="s-mono" font-size="8.8" fill="#5C6670">订单锁 / 商品项锁</text>
+          <text x="726" y="184" class="s-cn" font-size="9.8" fill="#5C6670">有界自旋（约 200 毫秒）</text>
+          <rect x="826" y="90" width="46" height="17" rx="8.5" fill="#A96F141A" stroke="#A96F14" stroke-width="1.2"/>
+          <text x="849" y="102" class="s-cn" font-size="8.5" text-anchor="middle" fill="#A96F14">部分</text>
+          <text x="726" y="216" class="s-cn" font-size="9" fill="#5C6670">订单锁已用；商品项锁待 Task 18</text>
+
+          <line x1="430" y1="165" x2="474" y2="165" stroke="#222A32" stroke-width="1.8" marker-end="url(#ly-arrow)"/>
+          <text x="452" y="155" class="s-cn" font-size="9" text-anchor="middle" fill="#5C6670">验签</text>
+
+          <line x1="660" y1="165" x2="704" y2="165" stroke="#222A32" stroke-width="1.8" marker-end="url(#ly-arrow)"/>
+          <text x="682" y="155" class="s-cn" font-size="9" text-anchor="middle" fill="#5C6670">通过</text>
+
+          <line x1="890" y1="165" x2="934" y2="165" stroke="#222A32" stroke-width="1.8" marker-end="url(#ly-arrow)"/>
+          <text x="912" y="155" class="s-cn" font-size="9" text-anchor="middle" fill="#5C6670">持锁</text>
+
+          <!-- observation callout -->
+          <rect x="480" y="292" width="410" height="88" rx="10" fill="#FBF3DC" stroke="#A96F14" stroke-width="1.5" stroke-dasharray="6 5"/>
+          <text x="496" y="316" class="s-cn" font-size="10.5" font-weight="600" fill="#A96F14">锁外取观测（observation）</text>
+          <text x="496" y="338" class="s-cn" font-size="9.5" fill="#5C6670">取消 / 过期 / 对账事件先查网关；超时视为 UNREACHABLE。</text>
+          <text x="496" y="358" class="s-cn" font-size="9.5" fill="#5C6670">网络 I/O 永不进入锁或第3层事务 → 锁持有时间保持在 20 毫秒内。</text>
+
+          <!-- L3 -->
+          <rect x="940" y="60" width="220" height="300" rx="10" fill="#FCFBF6" stroke="#2A323A" stroke-width="2.4"/>
+          <text x="956" y="86" class="s-cn" font-size="12.5" font-weight="600">第3层 本地短事务</text>
+          <rect x="1090" y="70" width="50" height="17" rx="8.5" fill="#2E7D5B1A" stroke="#2E7D5B" stroke-width="1.2"/>
+          <text x="1115" y="82" class="s-cn" font-size="8.5" text-anchor="middle" fill="#2E7D5B">已实现</text>
+
+          <text x="956" y="114" class="s-cn" font-size="9.8" fill="#222A32">1 · 读订单 / 退款 / 库存快照</text>
+          <text x="956" y="138" class="s-cn" font-size="9.8" fill="#222A32">2 · 状态机裁决：命中第一条守卫</text>
+          <text x="956" y="162" class="s-cn" font-size="9.8" fill="#222A32">3 · 执行动作 + CAS（状态 + 版本）</text>
+          <text x="956" y="186" class="s-cn" font-size="9.8" fill="#222A32">4 · 写发件箱 + 审计（同一事务）</text>
+          <text x="956" y="210" class="s-cn" font-size="9.8" fill="#222A32">5 · 注册提交后回调</text>
+          <text x="956" y="240" class="s-cn" font-size="9" fill="#5C6670">CAS 冲突 → 重读一次再判；</text>
+          <text x="956" y="256" class="s-cn" font-size="9" fill="#5C6670">两次冲突 = 可重试，不产生部分效果。</text>
+          <text x="956" y="286" class="s-cn" font-size="8.8" fill="#5C6670">动作：分摊实付金额 / 消耗或释放库存</text>
+          <text x="956" y="302" class="s-cn" font-size="8.8" fill="#5C6670">排队退款 / 状态查询 / 关闭订单</text>
+          <text x="956" y="318" class="s-cn" font-size="8.8" fill="#5C6670">告警 / 刷新读缓存</text>
+
+          <!-- L4 -->
+          <rect x="940" y="420" width="220" height="200" rx="10" fill="#FCFBF6" stroke="#B93A2F" stroke-width="2" stroke-dasharray="7 5"/>
+          <text x="956" y="446" class="s-cn" font-size="12.5" font-weight="600" fill="#B93A2F">第4层 发件箱投递</text>
+          <text x="956" y="470" class="s-cn" font-size="9.6" fill="#5C6670">提交后实时投递 → 已发送</text>
+          <text x="956" y="490" class="s-cn" font-size="9.6" fill="#5C6670">扫描器：待发送且到期</text>
+          <text x="956" y="510" class="s-cn" font-size="9.6" fill="#5C6670">退避 10 秒 · 2ⁿ，最多 6 次</text>
+          <text x="956" y="530" class="s-cn" font-size="9.6" fill="#5C6670">超时扫描器：超时 → 过期</text>
+          <text x="956" y="550" class="s-cn" font-size="9.6" fill="#5C6670">死信 → P1 告警</text>
+          <text x="956" y="578" class="s-mono" font-size="8.6" fill="#5C6670">退款 / 状态查询</text>
+          <text x="956" y="592" class="s-cn" font-size="8.8" fill="#5C6670">关闭订单</text>
+          <text x="956" y="610" class="s-cn" font-size="9" fill="#B93A2F">未实现（Task 19–20）</text>
+
+          <line x1="1050" y1="360" x2="1050" y2="414" stroke="#222A32" stroke-width="1.8" marker-end="url(#ly-arrow)"/>
+          <text x="1058" y="392" class="s-cn" font-size="9" fill="#5C6670">先写发件箱</text>
+
+          <!-- external effects -->
+          <rect x="480" y="650" width="680" height="44" rx="9" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.6" stroke-dasharray="5 4"/>
+          <text x="498" y="678" class="s-cn" font-size="10" fill="#5C6670">外部副作用：支付网关（退款 / 关闭 / 查询） · 中央库存（预留 / 消耗 / 释放）</text>
+          <line x1="1050" y1="620" x2="1050" y2="644" stroke="#5C6670" stroke-width="1.7" marker-end="url(#ly-arrow-grey)"/>
+          <text x="1058" y="640" class="s-cn" font-size="9" fill="#5C6670">投递</text>
+
+          <!-- bottom note -->
+          <rect x="20" y="520" width="440" height="100" rx="10" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.5" stroke-dasharray="6 5"/>
+          <text x="36" y="546" class="s-cn" font-size="11" font-weight="600">锁外规则</text>
+          <text x="36" y="568" class="s-cn" font-size="9.8" fill="#5C6670">· 网关读写（I/O）在拿锁之前</text>
+          <text x="36" y="586" class="s-cn" font-size="9.8" fill="#5C6670">· 锁在事务外、finally 中释放</text>
+          <text x="36" y="604" class="s-cn" font-size="9.8" fill="#5C6670">· 库存与网关副作用都异步投递，绝不进收款热路径</text>
+        </svg>
+      </div>
+      <figcaption>图 2 · 五层防线：实线框是已实现代码，虚线框是待建部分。关键是第3层的边界：一次短事务里完成决策、CAS、发件箱与审计；网关调用与投递都在锁外。</figcaption>
+    </figure>
+
+    <div class="legend">
+      <span><i class="swatch" style="color: var(--green)"></i>已实现并通过测试</span>
+      <span><i class="swatch" style="color: var(--amber)"></i>部分实现 / 已建组件未接线</span>
+      <span><i class="swatch" style="color: var(--red)"></i>待实现（Tasks 17–24）</span>
+    </div>
+
+    <h3>业务场景流：多支付（over-payment）与少退款（under-refund）</h3>
+    <p>多支付是「同一个购物篮被收两次款」，少退款是「应退金额没有退足，或本可结清却停在部分退款、静默丢单」。两条流都从第 0 层走到第 4 层，但主防线不同：多支付靠第 1 层幂等键、第 3 层活跃支付守卫与 T+1 对账三层拦截；少退款靠第 3 层的金额分摊、数量与金额双守卫、结算全平判定三层闭合。</p>
+
+    <figure>
+      <div class="diagram scenarios">
+        <svg viewBox="0 0 1180 530" role="img" aria-label="业务场景流：防多支付与防少退款分别穿过五层防线。多支付由第 1 层幂等键、第 2 层订单锁、第 3 层活跃支付守卫与网关交易号匹配、第 4 层 T+1 对账负责；少退款由第 0 层退款验签、第 1 层退款冷却、第 2 层商品项锁、第 3 层金额与数量双守卫及结算全平判定、第 4 层重试与死信负责。">
+          <defs>
+            <marker id="sc-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 Z" fill="#B93A2F"/>
+            </marker>
+            <marker id="sc-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 Z" fill="#2F6FB0"/>
+            </marker>
+          </defs>
+
+          <!-- column headers -->
+          <text x="20" y="30" class="s-cn" font-size="10.5" fill="#5C6670">业务场景</text>
+          <text x="210" y="30" class="s-cn" font-size="10.5" fill="#5C6670">第0层 验签 / 防重放</text>
+          <text x="380" y="30" class="s-cn" font-size="10.5" fill="#5C6670">第1层 Redis 预过滤</text>
+          <text x="550" y="30" class="s-cn" font-size="10.5" fill="#5C6670">第2层 分布式锁</text>
+          <text x="720" y="30" class="s-cn" font-size="10.5" fill="#5C6670">第3层 状态机 + CAS + 审计</text>
+          <text x="960" y="30" class="s-cn" font-size="10.5" fill="#5C6670">第4层 投递 / 对账</text>
+
+          <!-- ===== Lane A: multi-payment ===== -->
+          <rect x="16" y="46" width="1148" height="200" rx="12" fill="#B93A2F0A" stroke="#B93A2F33" stroke-width="1.2"/>
+          <text x="30" y="74" class="s-cn" font-size="12.5" font-weight="600" fill="#B93A2F">场景 A · 防多支付</text>
+          <text x="30" y="96" class="s-cn" font-size="9.5" fill="#222A32">POS 双击 / 重复建单</text>
+          <text x="30" y="112" class="s-cn" font-size="9.5" fill="#222A32">同一篮两单 / 重复回调</text>
+          <text x="30" y="136" class="s-cn" font-size="9" fill="#5C6670">风险：同一购物篮</text>
+          <text x="30" y="151" class="s-cn" font-size="9" fill="#5C6670">被收两次款</text>
+
+          <rect x="210" y="64" width="150" height="160" rx="9" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.6"/>
+          <text x="224" y="86" class="s-cn" font-size="10.5" font-weight="600">挡伪造 / 重放回调</text>
+          <text x="224" y="108" class="s-mono" font-size="8.8" fill="#5C6670">HMAC / RSA2</text>
+          <text x="224" y="125" class="s-mono" font-size="8.8" fill="#5C6670">时间窗 ±300 秒 · 随机数 600 秒</text>
+          <text x="224" y="142" class="s-cn" font-size="8.8" fill="#5C6670">伪造或重放 → 401</text>
+          <text x="224" y="159" class="s-cn" font-size="8.8" fill="#5C6670">不是重复付款主防线</text>
+          <text x="346" y="86" class="s-cn" font-size="11" text-anchor="end" fill="#2E7D5B">✓</text>
+
+          <rect x="380" y="64" width="150" height="160" rx="9" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.6"/>
+          <text x="394" y="86" class="s-cn" font-size="10.5" font-weight="600">幂等键挡重复建单</text>
+          <text x="394" y="108" class="s-mono" font-size="8.4" fill="#5C6670">幂等键 = 商户订单号</text>
+          <text x="394" y="122" class="s-mono" font-size="8.4" fill="#5C6670">SET NX EX 300（5 分钟）</text>
+          <text x="394" y="142" class="s-cn" font-size="8.8" fill="#5C6670">重复请求 → 当前订单</text>
+          <text x="394" y="159" class="s-mono" font-size="8.8" fill="#5C6670">返回 duplicate = true</text>
+          <text x="516" y="86" class="s-cn" font-size="11" text-anchor="end" fill="#2E7D5B">✓</text>
+
+          <rect x="550" y="64" width="150" height="160" rx="9" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.6"/>
+          <text x="564" y="86" class="s-cn" font-size="10.5" font-weight="600">同一订单串行化</text>
+          <text x="564" y="108" class="s-mono" font-size="8.6" fill="#5C6670">锁键 = 订单ID</text>
+          <text x="564" y="125" class="s-mono" font-size="8.6" fill="#5C6670">SET NX PX 5s</text>
+          <text x="564" y="142" class="s-cn" font-size="8.8" fill="#5C6670">Lua 校验持有者后释放</text>
+          <text x="564" y="159" class="s-cn" font-size="8.8" fill="#5C6670">并发转移不会交错</text>
+          <text x="686" y="86" class="s-cn" font-size="11" text-anchor="end" fill="#2E7D5B">✓</text>
+
+          <rect x="720" y="64" width="220" height="160" rx="9" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.6"/>
+          <text x="734" y="86" class="s-cn" font-size="10.5" font-weight="600">状态 + 数据库双守卫</text>
+          <text x="734" y="108" class="s-cn" font-size="8.8" fill="#5C6670">支付中 / 金额错配时</text>
+          <text x="734" y="125" class="s-cn" font-size="8.8" fill="#5C6670">同篮新单 → 409 拒绝</text>
+          <text x="734" y="142" class="s-mono" font-size="8.4" fill="#5C6670">活跃购物篮唯一索引</text>
+          <text x="734" y="159" class="s-cn" font-size="8.8" fill="#5C6670">一张订单 ↔ 一个网关交易号</text>
+          <text x="734" y="176" class="s-cn" font-size="8.8" fill="#5C6670">同交易号幂等；异交易号 → P1</text>
+          <text x="926" y="86" class="s-cn" font-size="11" text-anchor="end" fill="#2E7D5B">✓</text>
+
+          <rect x="960" y="64" width="200" height="160" rx="9" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.6"/>
+          <text x="974" y="86" class="s-cn" font-size="10.5" font-weight="600">T+1 兜底对账</text>
+          <text x="974" y="108" class="s-cn" font-size="8.8" fill="#5C6670">按购物篮ID 分组</text>
+          <text x="974" y="125" class="s-cn" font-size="8.8" fill="#5C6670">同一篮超过 1 张已支付 → P1</text>
+          <text x="974" y="142" class="s-cn" font-size="8.8" fill="#5C6670">查网关 + 人工退重复扣款</text>
+          <text x="974" y="159" class="s-cn" font-size="8.8" fill="#5C6670">覆盖离线建单 / 强关</text>
+          <text x="1146" y="86" class="s-cn" font-size="11" text-anchor="end" fill="#B93A2F">○</text>
+
+          <line x1="360" y1="144" x2="374" y2="144" stroke="#B93A2F" stroke-width="1.7" marker-end="url(#sc-red)"/>
+          <line x1="530" y1="144" x2="544" y2="144" stroke="#B93A2F" stroke-width="1.7" marker-end="url(#sc-red)"/>
+          <line x1="700" y1="144" x2="714" y2="144" stroke="#B93A2F" stroke-width="1.7" marker-end="url(#sc-red)"/>
+          <line x1="940" y1="144" x2="954" y2="144" stroke="#B93A2F" stroke-width="1.7" marker-end="url(#sc-red)"/>
+
+          <text x="30" y="238" class="s-cn" font-size="9.5" fill="#B93A2F">结果：一篮最多一张已支付订单；发现重复扣款 → P1 + 人工退回。</text>
+
+          <!-- ===== Lane B: under-refund ===== -->
+          <rect x="16" y="268" width="1148" height="220" rx="12" fill="#2F6FB00A" stroke="#2F6FB033" stroke-width="1.2"/>
+          <text x="30" y="296" class="s-cn" font-size="12.5" font-weight="600" fill="#2F6FB0">场景 B · 防少退款</text>
+          <text x="30" y="318" class="s-cn" font-size="9.5" fill="#222A32">实付分摊 / 按件退款</text>
+          <text x="30" y="334" class="s-cn" font-size="9.5" fill="#222A32">结算回调 / 重试耗尽</text>
+          <text x="30" y="358" class="s-cn" font-size="9" fill="#5C6670">风险：应退未退</text>
+          <text x="30" y="373" class="s-cn" font-size="9" fill="#5C6670">或静默丢单</text>
+
+          <rect x="210" y="286" width="150" height="182" rx="9" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.6"/>
+          <text x="224" y="308" class="s-cn" font-size="10.5" font-weight="600">退款回调同样验签</text>
+          <text x="224" y="330" class="s-cn" font-size="8.8" fill="#5C6670">签名 + 时间窗 + nonce</text>
+          <text x="224" y="347" class="s-cn" font-size="8.8" fill="#5C6670">未知退款单号 → 存证</text>
+          <text x="224" y="364" class="s-cn" font-size="8.8" fill="#5C6670">金额不匹配 → P1</text>
+          <text x="224" y="381" class="s-cn" font-size="8.8" fill="#5C6670">不改变订单状态</text>
+          <text x="346" y="308" class="s-cn" font-size="11" text-anchor="end" fill="#2E7D5B">✓</text>
+
+          <rect x="380" y="286" width="150" height="182" rx="9" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.6"/>
+          <text x="394" y="308" class="s-cn" font-size="10.5" font-weight="600">退款冷却</text>
+          <text x="394" y="330" class="s-cn" font-size="8.8" fill="#5C6670">10s 滑动窗口</text>
+          <text x="394" y="347" class="s-mono" font-size="8.2" fill="#5C6670">冷却键 = 订单+商品+数量</text>
+          <text x="394" y="364" class="s-cn" font-size="8.8" fill="#5C6670">强制退款需店长令牌</text>
+          <text x="394" y="381" class="s-cn" font-size="8.8" fill="#5C6670">只挡退款，不挡建单</text>
+          <text x="516" y="308" class="s-cn" font-size="11" text-anchor="end" fill="#A96F14">◐</text>
+
+          <rect x="550" y="286" width="150" height="182" rx="9" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.6"/>
+          <text x="564" y="308" class="s-cn" font-size="10.5" font-weight="600">按商品串行退款</text>
+          <text x="564" y="330" class="s-mono" font-size="7.8" fill="#5C6670">锁键 = 商品项ID</text>
+          <text x="564" y="343" class="s-mono" font-size="7.8" fill="#5C6670">（不同商品可并行）</text>
+          <text x="564" y="363" class="s-cn" font-size="8.8" fill="#5C6670">不同商品可并行</text>
+          <text x="564" y="380" class="s-cn" font-size="8.8" fill="#5C6670">订单锁内不取商品项锁</text>
+          <text x="564" y="397" class="s-cn" font-size="8.8" fill="#5C6670">避免跨粒度死锁</text>
+          <text x="686" y="308" class="s-cn" font-size="11" text-anchor="end" fill="#A96F14">◐</text>
+
+          <rect x="720" y="286" width="220" height="182" rx="9" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.6"/>
+          <text x="734" y="308" class="s-cn" font-size="10.5" font-weight="600">金额与数量双守卫</text>
+          <text x="734" y="330" class="s-cn" font-size="8.8" fill="#5C6670">各件可退金额之和 = 实付</text>
+          <text x="734" y="347" class="s-cn" font-size="8.8" fill="#5C6670">退款金额由服务端计算</text>
+          <text x="734" y="364" class="s-cn" font-size="8.8" fill="#5C6670">CAS：可退数量 ≥ 退款数量</text>
+          <text x="734" y="381" class="s-cn" font-size="8.8" fill="#5C6670">且可退金额 ≥ 退款金额</text>
+          <text x="734" y="398" class="s-cn" font-size="8.8" fill="#5C6670">累计结算 = 实付才结清</text>
+          <text x="734" y="415" class="s-cn" font-size="8.8" fill="#5C6670">不一致 → 人工 P1</text>
+          <text x="926" y="308" class="s-cn" font-size="11" text-anchor="end" fill="#A96F14">◐</text>
+
+          <rect x="960" y="286" width="200" height="182" rx="9" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.6"/>
+          <text x="974" y="308" class="s-cn" font-size="10.5" font-weight="600">重试与死信兜底</text>
+          <text x="974" y="330" class="s-mono" font-size="8.4" fill="#5C6670">退款单号 = 幂等键</text>
+          <text x="974" y="347" class="s-cn" font-size="8.8" fill="#5C6670">退避 10 秒 · 2ⁿ，最多 6 次</text>
+          <text x="974" y="364" class="s-cn" font-size="8.8" fill="#5C6670">拒绝 / 耗尽 → 人工</text>
+          <text x="974" y="381" class="s-cn" font-size="8.8" fill="#5C6670">绝不静默丢退款</text>
+          <text x="1146" y="308" class="s-cn" font-size="11" text-anchor="end" fill="#B93A2F">○</text>
+
+          <line x1="360" y1="377" x2="374" y2="377" stroke="#2F6FB0" stroke-width="1.7" marker-end="url(#sc-blue)"/>
+          <line x1="530" y1="377" x2="544" y2="377" stroke="#2F6FB0" stroke-width="1.7" marker-end="url(#sc-blue)"/>
+          <line x1="700" y1="377" x2="714" y2="377" stroke="#2F6FB0" stroke-width="1.7" marker-end="url(#sc-blue)"/>
+          <line x1="940" y1="377" x2="954" y2="377" stroke="#2F6FB0" stroke-width="1.7" marker-end="url(#sc-blue)"/>
+
+          <text x="30" y="480" class="s-cn" font-size="9.5" fill="#2F6FB0">结果：累计结算 = 实付且可退数量归零才进入全部退款；不足 → 保持可退或人工处理。</text>
+        </svg>
+      </div>
+      <figcaption>图 3 · 两条业务场景流。主防线与兜底分工不同：多支付在第 1 层挡重复建单、第 3 层挡同篮并发与网关交易号错配，第 4 层做 T+1 兜底；少退款在第 3 层用金额分摊、数量与金额双守卫、结算全平判定闭合，第 4 层用幂等键、退避与死信保证「不静默丢单」。</figcaption>
+    </figure>
+
+    <div class="legend">
+      <span><b style="color: var(--green)">✓</b> 已实现</span>
+      <span><b style="color: var(--amber)">◐</b> 决策层已实现，接线待 Task 18</span>
+      <span><b style="color: var(--red)">○</b> 待实现（Tasks 19–20）</span>
+    </div>
+
+    <div class="note">
+      <strong>读法</strong><br>
+      这两条流不是新增代码路径，而是把现有防线按业务失败模式重新串起来。今天真正运行的主防线是第 1 层幂等键、第 3 层活跃支付守卫 / 网关交易号匹配 / 金额分摊与退款守卫；第 1 层退款冷却与第 2 层商品项锁的组件已存在但尚未接入退款发起，第 4 层的退款投递与 T+1 对账仍待 Tasks 19–20。因此标 <b>◐</b> 与 <b>○</b> 的格子是设计契约，不是当前已生效的行为。
+    </div>
+
+    <h3>场景 C · 防重复支付成功回调</h3>
+    <p>网关会重发回调，POS 也可能并发触发。回调路径不使用 Redis 幂等键；防重复靠「关联校验 + 订单锁 + 状态机幂等吸收」。先看重复回调怎么分流，再看首次成功后的后置动作分别落在哪个事务边界。</p>
+
+    <figure>
+      <div class="diagram scenarios">
+        <svg viewBox="0 0 1180 480" role="img" aria-label="重复支付成功回调的分流：已验签回调先做商户、商户订单号、网关交易号三者匹配；未知订单或交易号不匹配时存证并告警；匹配后进入订单锁，由状态机决定首次成功、幂等吸收或晚到支付异常退款。">
+          <defs>
+            <marker id="sc3-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 Z" fill="#222A32"/>
+            </marker>
+            <marker id="sc3-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 Z" fill="#B93A2F"/>
+            </marker>
+          </defs>
+
+          <!-- start -->
+          <rect x="30" y="60" width="200" height="60" rx="9" fill="#2F6FB01A" stroke="#2F6FB0" stroke-width="2"/>
+          <text x="44" y="84" class="s-cn" font-size="10.5" font-weight="600">已验签的支付成功回调</text>
+          <text x="44" y="103" class="s-cn" font-size="8.8" fill="#5C6670">网关可能重发、并发到达</text>
+          <line x1="130" y1="120" x2="130" y2="146" stroke="#222A32" stroke-width="1.7" marker-end="url(#sc3-arrow)"/>
+
+          <!-- correlation -->
+          <rect x="30" y="150" width="200" height="100" rx="9" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.8"/>
+          <text x="44" y="174" class="s-cn" font-size="10.5" font-weight="600">关联校验</text>
+          <text x="44" y="194" class="s-cn" font-size="8.8" fill="#5C6670">商户 + 商户订单号</text>
+          <text x="44" y="210" class="s-cn" font-size="8.8" fill="#5C6670">+ 网关交易号</text>
+          <text x="44" y="226" class="s-cn" font-size="8.8" fill="#5C6670">三者必须同时匹配</text>
+          <text x="44" y="242" class="s-cn" font-size="8.5" fill="#B93A2F">不一致 = 不变量违规</text>
+
+          <!-- branch results -->
+          <rect x="280" y="40" width="210" height="60" rx="9" fill="#B93A2F0D" stroke="#B93A2F" stroke-width="1.6"/>
+          <text x="294" y="63" class="s-cn" font-size="10" font-weight="600">未知订单</text>
+          <text x="294" y="83" class="s-cn" font-size="8.8" fill="#5C6670">存回调 + P1；不改订单</text>
+
+          <rect x="280" y="120" width="210" height="70" rx="9" fill="#B93A2F0D" stroke="#B93A2F" stroke-width="1.6"/>
+          <text x="294" y="143" class="s-cn" font-size="10" font-weight="600">交易号不匹配</text>
+          <text x="294" y="162" class="s-cn" font-size="8.8" fill="#5C6670">存回调 + P1</text>
+          <text x="294" y="178" class="s-cn" font-size="8.8" fill="#5C6670">拒绝，不退款（INV-3）</text>
+
+          <rect x="280" y="220" width="210" height="60" rx="9" fill="#2F6FB00D" stroke="#2F6FB0" stroke-width="1.8"/>
+          <text x="294" y="243" class="s-cn" font-size="10" font-weight="600">匹配</text>
+          <text x="294" y="263" class="s-cn" font-size="8.8" fill="#5C6670">进入第2层订单锁</text>
+
+          <path d="M 230 180 C 255 180 255 70 280 70" fill="none" stroke="#B93A2F" stroke-width="1.6" marker-end="url(#sc3-red)"/>
+          <path d="M 230 198 L 274 155" fill="none" stroke="#B93A2F" stroke-width="1.6" marker-end="url(#sc3-red)"/>
+          <path d="M 230 220 C 255 220 255 250 280 250" fill="none" stroke="#222A32" stroke-width="1.7" marker-end="url(#sc3-arrow)"/>
+
+          <!-- lock + fsm -->
+          <rect x="540" y="220" width="160" height="60" rx="9" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.8"/>
+          <text x="554" y="243" class="s-cn" font-size="10" font-weight="600">第2层 订单锁</text>
+          <text x="554" y="263" class="s-cn" font-size="8.8" fill="#5C6670">并发回调串行化</text>
+          <line x1="490" y1="250" x2="534" y2="250" stroke="#222A32" stroke-width="1.7" marker-end="url(#sc3-arrow)"/>
+
+          <rect x="750" y="190" width="180" height="120" rx="9" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.8"/>
+          <text x="764" y="214" class="s-cn" font-size="10.5" font-weight="600">读当前状态</text>
+          <text x="764" y="234" class="s-cn" font-size="8.8" fill="#5C6670">第3层 状态机裁决</text>
+          <text x="764" y="252" class="s-cn" font-size="8.8" fill="#5C6670">同一订单只有一条</text>
+          <text x="764" y="268" class="s-cn" font-size="8.8" fill="#5C6670">成功路径</text>
+          <line x1="700" y1="250" x2="744" y2="250" stroke="#222A32" stroke-width="1.7" marker-end="url(#sc3-arrow)"/>
+
+          <!-- outcomes -->
+          <rect x="980" y="40" width="170" height="80" rx="9" fill="#2E7D5B0D" stroke="#2E7D5B" stroke-width="1.6"/>
+          <text x="994" y="62" class="s-cn" font-size="10" font-weight="600">首次成功</text>
+          <text x="994" y="80" class="s-cn" font-size="8.8" fill="#5C6670">支付中 → 已支付</text>
+          <text x="994" y="96" class="s-cn" font-size="8.8" fill="#5C6670">后置动作见下方 C2</text>
+          <text x="1136" y="62" class="s-cn" font-size="10" text-anchor="end" fill="#2E7D5B">✓</text>
+
+          <rect x="980" y="140" width="170" height="90" rx="9" fill="#A96F140D" stroke="#A96F14" stroke-width="1.6"/>
+          <text x="994" y="162" class="s-cn" font-size="10" font-weight="600">已记录过</text>
+          <text x="994" y="180" class="s-cn" font-size="8.8" fill="#5C6670">同交易号 → 幂等吸收</text>
+          <text x="994" y="196" class="s-cn" font-size="8.8" fill="#5C6670">只写重复审计；契约返回 200</text>
+          <text x="994" y="214" class="s-cn" font-size="8.5" fill="#5C6670">不重复分摊 / 扣库存 / 建退款</text>
+          <text x="1136" y="162" class="s-cn" font-size="10" text-anchor="end" fill="#2E7D5B">✓</text>
+
+          <rect x="980" y="250" width="170" height="100" rx="9" fill="#A96F140D" stroke="#A96F14" stroke-width="1.6"/>
+          <text x="994" y="272" class="s-cn" font-size="10" font-weight="600">晚到支付</text>
+          <text x="994" y="290" class="s-cn" font-size="8.5" fill="#5C6670">已关闭 / 过期 / 失败 / 强关</text>
+          <text x="994" y="306" class="s-cn" font-size="8.5" fill="#5C6670">首次：异常退款</text>
+          <text x="994" y="322" class="s-cn" font-size="8.5" fill="#5C6670">同一事务建退款单 + 发件箱</text>
+          <text x="994" y="338" class="s-cn" font-size="8.5" fill="#5C6670">重复：幂等吸收；投递待 Task 19</text>
+          <text x="1136" y="272" class="s-cn" font-size="10" text-anchor="end" fill="#A96F14">◐</text>
+
+          <path d="M 930 210 C 955 210 955 80 980 80" fill="none" stroke="#222A32" stroke-width="1.6" marker-end="url(#sc3-arrow)"/>
+          <line x1="930" y1="240" x2="974" y2="185" stroke="#222A32" stroke-width="1.6" marker-end="url(#sc3-arrow)"/>
+          <path d="M 930 280 C 955 280 955 300 980 300" fill="none" stroke="#222A32" stroke-width="1.6" marker-end="url(#sc3-arrow)"/>
+
+          <text x="30" y="390" class="s-cn" font-size="9.5" fill="#5C6670">并发到达：第2层订单锁把回调串行化；锁竞争由支付服务重试 5 次（每次 25 毫秒），第二个回调看到已推进的状态后走幂等分支。</text>
+          <text x="30" y="410" class="s-cn" font-size="9.5" fill="#5C6670">同一订单出现不同网关交易号：关联校验直接判不匹配，不进入状态机，也不退款（INV-3）。</text>
+          <text x="30" y="430" class="s-cn" font-size="9.5" fill="#5C6670">重复回调只写一条重复审计，不重新执行分摊、扣库存或建退款；契约要求永不返回 5xx。</text>
+          <text x="30" y="450" class="s-cn" font-size="9.5" fill="#5C6670">若订单还没有记录网关交易号，首个匹配回调会确立它；之后同一订单必须始终一致。</text>
+        </svg>
+      </div>
+      <figcaption>图 4 · 重复支付成功回调的分流。胜负手不在“收到几次”，而在“当前状态 + 网关交易号是否已经被记录”：已记录就幂等吸收，未记录才允许推进。</figcaption>
+    </figure>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>回调情形</th><th>关联校验</th><th>状态机裁决</th><th>结果</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>首次成功，订单支付中</td><td>匹配</td><td>支付中 + 支付成功 → 已支付</td><td>执行后置动作（见 C2），返回成功</td></tr>
+          <tr><td>重复成功，订单已支付 / 退款中 / 已退款 / 需人工</td><td>匹配，且交易号相同</td><td>幂等吸收（保持原状态）</td><td>写重复审计；契约 200（HTTP 映射待 Task 23）；不重复分摊、不重复扣库存、不重复建退款</td></tr>
+          <tr><td>同一订单，不同网关交易号</td><td>不匹配</td><td>不进入状态机</td><td>存回调 + P1；拒绝，不退款（INV-3）</td></tr>
+          <tr><td>未知商户订单号</td><td>找不到订单</td><td>不进入状态机</td><td>存回调 + P1；非 5xx 的 HTTP 映射待 Task 23</td></tr>
+          <tr><td>晚到支付（已关闭 / 过期 / 失败 / 强关）</td><td>匹配</td><td>首次：异常退款；重复：幂等</td><td>同一事务建退款单 + 退款发件箱（REFUND）；退款投递异步（Task 19）</td></tr>
+          <tr><td>并发重复回调</td><td>匹配</td><td>订单锁串行化；后到者幂等</td><td>第一个推进，第二个吸收；支付服务重试锁竞争 5 次</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>支付成功后的后置动作：事务边界</h3>
+    <p>下面只画「首次支付成功（支付中 → 已支付）」的写入。晚到支付额外多一笔退款单与退款发件箱（REFUND），但仍属于同一个主事务；区别只是后续多了异步退款投递。</p>
+
+    <figure>
+      <div class="diagram scenarios">
+        <svg viewBox="0 0 1180 690" role="img" aria-label="支付成功后置动作的事务边界：同一个数据库事务内更新订单、分摊商品可退金额、消耗库存与写库存命令，晚到支付还写退款单与退款发件箱；审计日志在独立事务中同步提交；读缓存、发件箱投递和库存命令投递在提交后异步执行。">
+          <defs>
+            <marker id="sc4-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 Z" fill="#222A32"/>
+            </marker>
+            <marker id="sc4-grey" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 Z" fill="#5C6670"/>
+            </marker>
+          </defs>
+
+          <rect x="430" y="14" width="320" height="54" rx="9" fill="#2F6FB01A" stroke="#2F6FB0" stroke-width="2"/>
+          <text x="446" y="38" class="s-cn" font-size="10.5" font-weight="600">首次支付成功：支付中 → 已支付</text>
+          <text x="446" y="56" class="s-cn" font-size="8.8" fill="#5C6670">首次成功只有一次状态迁移</text>
+          <line x1="590" y1="68" x2="590" y2="82" stroke="#222A32" stroke-width="1.7" marker-end="url(#sc4-arrow)"/>
+
+          <!-- band 1 -->
+          <rect x="20" y="86" width="1140" height="250" rx="12" fill="#2F6FB008" stroke="#2F6FB0" stroke-width="2"/>
+          <text x="36" y="114" class="s-cn" font-size="11" font-weight="600" fill="#2F6FB0">① 同一个数据库事务（持订单锁；任一写入失败则整体回滚）</text>
+
+          <rect x="190" y="132" width="220" height="176" rx="9" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.6"/>
+          <text x="204" y="156" class="s-cn" font-size="10" font-weight="600">订单主表 t_order</text>
+          <text x="204" y="180" class="s-cn" font-size="8.8" fill="#5C6670">状态 → 已支付</text>
+          <text x="204" y="198" class="s-cn" font-size="8.8" fill="#5C6670">写实付金额</text>
+          <text x="204" y="216" class="s-cn" font-size="8.8" fill="#5C6670">写网关交易号</text>
+          <text x="204" y="234" class="s-cn" font-size="8.8" fill="#5C6670">版本号 +1</text>
+          <text x="204" y="252" class="s-cn" font-size="8.5" fill="#5C6670">CAS：订单ID + 原状态 + 原版本</text>
+          <text x="396" y="156" class="s-cn" font-size="10" text-anchor="end" fill="#2E7D5B">✓</text>
+
+          <rect x="430" y="132" width="220" height="176" rx="9" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.6"/>
+          <text x="444" y="156" class="s-cn" font-size="10" font-weight="600">订单商品 t_order_item</text>
+          <text x="444" y="180" class="s-cn" font-size="8.8" fill="#5C6670">按商品原价比例分摊</text>
+          <text x="444" y="198" class="s-cn" font-size="8.8" fill="#5C6670">可退数量 = 购买数量</text>
+          <text x="444" y="216" class="s-cn" font-size="8.8" fill="#5C6670">写每件可退金额</text>
+          <text x="444" y="234" class="s-cn" font-size="8.8" fill="#5C6670">各件之和 = 实付金额</text>
+          <text x="636" y="156" class="s-cn" font-size="10" text-anchor="end" fill="#2E7D5B">✓</text>
+
+          <rect x="670" y="132" width="230" height="176" rx="9" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.6"/>
+          <text x="684" y="156" class="s-cn" font-size="10" font-weight="600">库存三张表</text>
+          <text x="684" y="180" class="s-cn" font-size="8.8" fill="#5C6670">预留 → 已消耗</text>
+          <text x="684" y="198" class="s-cn" font-size="8.8" fill="#5C6670">门店可售量 / 线下占用扣减</text>
+          <text x="684" y="216" class="s-cn" font-size="8.8" fill="#5C6670">写一条“消耗”库存命令</text>
+          <text x="684" y="234" class="s-cn" font-size="8.8" fill="#5C6670">命令状态：待发送</text>
+          <text x="886" y="156" class="s-cn" font-size="10" text-anchor="end" fill="#2E7D5B">✓</text>
+
+          <rect x="920" y="132" width="220" height="176" rx="9" fill="#FCFBF6" stroke="#A96F14" stroke-width="1.6" stroke-dasharray="5 4"/>
+          <text x="934" y="156" class="s-cn" font-size="10" font-weight="600" fill="#A96F14">仅晚到支付 / 异常退款</text>
+          <text x="934" y="180" class="s-cn" font-size="8.8" fill="#5C6670">插入退款单（商品项为空）</text>
+          <text x="934" y="198" class="s-cn" font-size="8.8" fill="#5C6670">写退款发件箱（REFUND）</text>
+          <text x="934" y="216" class="s-cn" font-size="8.8" fill="#5C6670">按实付金额，不是订单金额</text>
+          <text x="934" y="234" class="s-cn" font-size="8.8" fill="#5C6670">退款投递在提交后异步</text>
+          <text x="1126" y="156" class="s-cn" font-size="10" text-anchor="end" fill="#A96F14">◐</text>
+
+          <text x="36" y="326" class="s-cn" font-size="9" fill="#5C6670">同一事务内还注册“提交后回调”（afterCommit）；它本身不写库，提交后才执行。</text>
+
+          <!-- band 2 -->
+          <rect x="20" y="360" width="1140" height="104" rx="12" fill="#A96F140A" stroke="#A96F14" stroke-width="1.8" stroke-dasharray="7 5"/>
+          <text x="36" y="388" class="s-cn" font-size="11" font-weight="600" fill="#A96F14">② 独立事务（REQUIRES_NEW；同步提交，主事务回滚也保留）</text>
+          <rect x="190" y="398" width="950" height="48" rx="7" fill="#FCFBF6" stroke="#A96F14" stroke-width="1.3"/>
+          <text x="204" y="420" class="s-cn" font-size="9.5" fill="#222A32">审计日志 t_audit_log：写“支付成功 / 状态迁移 / 重复回调”（代码事件名 PAY_SUCCESS、PAY_SUCCESS_DUPLICATE）。</text>
+          <text x="204" y="438" class="s-cn" font-size="9" fill="#5C6670">拒绝与幂等也写；不是异步，只是与主事务分开提交。</text>
+
+          <line x1="590" y1="336" x2="590" y2="356" stroke="#5C6670" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#sc4-grey)"/>
+          <text x="598" y="352" class="s-cn" font-size="8.8" fill="#5C6670">审计写入</text>
+
+          <!-- band 3 -->
+          <rect x="20" y="488" width="1140" height="150" rx="12" fill="#2E7D5B08" stroke="#2E7D5B" stroke-width="1.8" stroke-dasharray="7 5"/>
+          <text x="36" y="516" class="s-cn" font-size="11" font-weight="600" fill="#2E7D5B">③ 提交后异步（请求已返回；失败靠重试与死信）</text>
+
+          <rect x="190" y="532" width="300" height="94" rx="7" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.3"/>
+          <text x="204" y="556" class="s-cn" font-size="9.5" font-weight="600">读缓存刷新</text>
+          <text x="204" y="576" class="s-cn" font-size="8.8" fill="#5C6670">目标：订单读缓存</text>
+          <text x="204" y="594" class="s-cn" font-size="8.8" fill="#5C6670">设计为提交后写</text>
+          <text x="204" y="614" class="s-cn" font-size="8.8" fill="#B93A2F">当前：空实现 ○</text>
+
+          <rect x="520" y="532" width="300" height="94" rx="7" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.3"/>
+          <text x="534" y="556" class="s-cn" font-size="9.5" font-weight="600">发件箱投递</text>
+          <text x="534" y="576" class="s-cn" font-size="8.8" fill="#5C6670">仅退款 / 关闭 / 状态查询有任务</text>
+          <text x="534" y="594" class="s-cn" font-size="8.8" fill="#5C6670">退避 10 秒 · 2ⁿ，最多 6 次</text>
+          <text x="534" y="614" class="s-cn" font-size="8.8" fill="#B93A2F">当前：空钩子 ○（Task 19）</text>
+
+          <rect x="850" y="532" width="300" height="94" rx="7" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.3"/>
+          <text x="864" y="556" class="s-cn" font-size="9.5" font-weight="600">库存命令投递</text>
+          <text x="864" y="576" class="s-cn" font-size="8.8" fill="#5C6670">预留 / 消耗 / 释放 → 中央库存</text>
+          <text x="864" y="594" class="s-cn" font-size="8.8" fill="#5C6670">命令已在主事务落库</text>
+          <text x="864" y="614" class="s-cn" font-size="8.8" fill="#B93A2F">当前：待 Task 19–20 ○</text>
+
+          <line x1="590" y1="464" x2="590" y2="484" stroke="#5C6670" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#sc4-grey)"/>
+          <text x="598" y="480" class="s-cn" font-size="8.8" fill="#5C6670">主事务提交后</text>
+
+          <text x="36" y="662" class="s-cn" font-size="9.2" fill="#5C6670">网络 I/O 规则：网关查询在锁外、事务外；退款 / 关闭 / 状态查询都通过发件箱异步执行；任何网络调用都不进入第3层事务。</text>
+        </svg>
+      </div>
+      <figcaption>图 5 · 支付成功后的写入边界。① 是主事务，② 是独立审计事务，③ 是提交后异步；HTTP 响应在主事务与审计事务完成后返回，不等待第③层。</figcaption>
+    </figure>
+
+    <div class="legend">
+      <span><i class="swatch" style="color: var(--blue)"></i>同一个数据库事务</span>
+      <span><i class="swatch" style="color: var(--amber)"></i>独立事务（REQUIRES_NEW）</span>
+      <span><i class="swatch" style="color: var(--green)"></i>提交后异步</span>
+      <span><b style="color: var(--green)">✓</b> 已实现</span>
+      <span><b style="color: var(--amber)">◐</b> 已写库，投递待 Task 19</span>
+      <span><b style="color: var(--red)">○</b> 待实现</span>
+    </div>
+
+    <div class="note">
+      <strong>一句话记住边界</strong><br>
+      主事务只做「订单 + 商品分摊 + 库存消耗 + 库存命令 +（晚到才有的）退款单与退款发件箱」；审计在独立事务里同步提交；缓存刷新、发件箱投递、库存命令投递和网关退款都在提交后异步。重复回调只走到独立审计事务，不会重新执行主事务里的分摊、扣库存或建退款。
+    </div>
+  </section>
+
+  <section class="board" id="fsm">
+    <div class="board-head">
+      <h2>订单状态机（order FSM）</h2>
+      <span class="tag">12 states · 15 events</span>
+    </div>
+    <p>状态机是纯函数式的：<code>Map&lt;State, Map&lt;Event, List&lt;Transition&gt;&gt;&gt;</code> 做 O(1) 查表，每个「状态 + 事件」按注册顺序取第一条通过的守卫（guard）。图中状态名保留代码里的持久化枚举值（例如 <code>PAYING</code>），箭头用中文描述事件；状态含义见下表。同一状态上的重复事实是幂等吸收（idempotent absorption），相反的或矛盾的事实才升 P1 告警。</p>
+
+    <figure>
+      <div class="diagram fsm">
+        <svg viewBox="0 0 1320 860" role="img" aria-label="订单状态机图：PAYING 可进入 PAID、AMOUNT_MISMATCH、PAY_FAILED、CLOSED、EXPIRED、FORCE_CLOSED；终结支付状态可因晚到 PAY_SUCCESS 进入 ABNORMAL_REFUNDING；PAID 与 PARTIAL_REFUNDED 可发起退款进入 REFUNDING，最终到达 FULL_REFUNDED、PARTIAL_REFUNDED 或 REFUND_MANUAL_REQUIRED。">
+          <defs>
+            <marker id="fsm-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 Z" fill="#222A32"/>
+            </marker>
+            <marker id="fsm-arrow-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 Z" fill="#A96F14"/>
+            </marker>
+          </defs>
+
+          <!-- edges first -->
+          <!-- PAYING fan -->
+          <line x1="210" y1="396" x2="400" y2="73" stroke="#222A32" stroke-width="1.7" marker-end="url(#fsm-arrow)"/>
+          <line x1="210" y1="396" x2="400" y2="193" stroke="#222A32" stroke-width="1.7" marker-end="url(#fsm-arrow)"/>
+          <line x1="210" y1="396" x2="400" y2="313" stroke="#222A32" stroke-width="1.7" marker-end="url(#fsm-arrow)"/>
+          <line x1="210" y1="396" x2="400" y2="433" stroke="#222A32" stroke-width="1.7" marker-end="url(#fsm-arrow)"/>
+          <line x1="210" y1="396" x2="400" y2="553" stroke="#222A32" stroke-width="1.7" marker-end="url(#fsm-arrow)"/>
+          <line x1="210" y1="396" x2="400" y2="673" stroke="#222A32" stroke-width="1.7" marker-end="url(#fsm-arrow)"/>
+
+          <!-- paid -> refunding -->
+          <line x1="590" y1="73" x2="720" y2="96" stroke="#222A32" stroke-width="1.7" marker-end="url(#fsm-arrow)"/>
+
+          <!-- mismatch -> abnormal -->
+          <path d="M 590 193 C 640 193 660 360 700 388" fill="none" stroke="#222A32" stroke-width="1.7" marker-end="url(#fsm-arrow)"/>
+
+          <!-- late payment bracket -->
+          <line x1="590" y1="313" x2="640" y2="313" stroke="#A96F14" stroke-width="1.8"/>
+          <line x1="590" y1="433" x2="640" y2="433" stroke="#A96F14" stroke-width="1.8"/>
+          <line x1="590" y1="553" x2="640" y2="553" stroke="#A96F14" stroke-width="1.8"/>
+          <line x1="590" y1="673" x2="640" y2="673" stroke="#A96F14" stroke-width="1.8"/>
+          <line x1="640" y1="313" x2="640" y2="673" stroke="#A96F14" stroke-width="2"/>
+          <line x1="640" y1="398" x2="694" y2="398" stroke="#A96F14" stroke-width="2" marker-end="url(#fsm-arrow-amber)"/>
+
+          <!-- refunding outcomes -->
+          <line x1="910" y1="88" x2="1000" y2="73" stroke="#222A32" stroke-width="1.7" marker-end="url(#fsm-arrow)"/>
+          <path d="M 910 108 C 950 108 960 220 1000 233" fill="none" stroke="#222A32" stroke-width="1.7" marker-end="url(#fsm-arrow)"/>
+          <path d="M 910 120 C 960 160 970 450 1000 458" fill="none" stroke="#222A32" stroke-width="1.7" marker-end="url(#fsm-arrow)"/>
+
+          <!-- abnormal outcomes -->
+          <path d="M 910 380 C 1250 380 1250 96 1224 96" fill="none" stroke="#222A32" stroke-width="1.7" marker-end="url(#fsm-arrow)"/>
+          <line x1="910" y1="420" x2="1000" y2="458" stroke="#222A32" stroke-width="1.7" marker-end="url(#fsm-arrow)"/>
+
+          <!-- manual resolution -->
+          <path d="M 1230 440 C 1275 440 1275 233 1224 233" fill="none" stroke="#222A32" stroke-width="1.7" stroke-dasharray="6 4" marker-end="url(#fsm-arrow)"/>
+          <path d="M 1230 430 C 1300 430 1300 55 1224 55" fill="none" stroke="#222A32" stroke-width="1.7" stroke-dasharray="6 4" marker-end="url(#fsm-arrow)"/>
+
+          <!-- PAYING -->
+          <rect x="30" y="356" width="180" height="80" rx="9" fill="#2F6FB01A" stroke="#2F6FB0" stroke-width="2.2"/>
+          <text x="120" y="388" class="s-mono" font-size="13" font-weight="600" text-anchor="middle" fill="#222A32">PAYING</text>
+          <text x="120" y="410" class="s-cn" font-size="10" text-anchor="middle" fill="#5C6670">等待支付结果</text>
+
+          <!-- column 2 -->
+          <rect x="400" y="36" width="190" height="74" rx="9" fill="#2E7D5B1A" stroke="#2E7D5B" stroke-width="2.2"/>
+          <text x="495" y="66" class="s-mono" font-size="13" font-weight="600" text-anchor="middle" fill="#222A32">PAID</text>
+          <text x="495" y="88" class="s-cn" font-size="9.8" text-anchor="middle" fill="#5C6670">已收款 · 可发起退款</text>
+
+          <rect x="400" y="156" width="190" height="74" rx="9" fill="#B93A2F14" stroke="#B93A2F" stroke-width="2.2"/>
+          <text x="495" y="184" class="s-mono" font-size="11.5" font-weight="600" text-anchor="middle" fill="#222A32">AMOUNT_MISMATCH</text>
+          <text x="495" y="206" class="s-cn" font-size="9.8" text-anchor="middle" fill="#5C6670">金额 / 币种不符 · 冻结库存</text>
+
+          <rect x="400" y="276" width="190" height="74" rx="9" fill="#5C667014" stroke="#5C6670" stroke-width="2.2"/>
+          <text x="495" y="306" class="s-mono" font-size="13" font-weight="600" text-anchor="middle" fill="#222A32">PAY_FAILED</text>
+          <text x="495" y="328" class="s-cn" font-size="9.8" text-anchor="middle" fill="#5C6670">支付失败 · 立即释放库存</text>
+
+          <rect x="400" y="396" width="190" height="74" rx="9" fill="#5C667014" stroke="#5C6670" stroke-width="2.2"/>
+          <text x="495" y="426" class="s-mono" font-size="13" font-weight="600" text-anchor="middle" fill="#222A32">CLOSED</text>
+          <text x="495" y="448" class="s-cn" font-size="9.8" text-anchor="middle" fill="#5C6670">收银员取消（网关确认未付）</text>
+
+          <rect x="400" y="516" width="190" height="74" rx="9" fill="#5C667014" stroke="#5C6670" stroke-width="2.2"/>
+          <text x="495" y="546" class="s-mono" font-size="13" font-weight="600" text-anchor="middle" fill="#222A32">EXPIRED</text>
+          <text x="495" y="568" class="s-cn" font-size="9.8" text-anchor="middle" fill="#5C6670">超时 / 丢回调 · need_reconcile</text>
+
+          <rect x="400" y="636" width="190" height="74" rx="9" fill="#5C667014" stroke="#5C6670" stroke-width="2.2"/>
+          <text x="495" y="666" class="s-mono" font-size="13" font-weight="600" text-anchor="middle" fill="#222A32">FORCE_CLOSED</text>
+          <text x="495" y="688" class="s-cn" font-size="9.8" text-anchor="middle" fill="#5C6670">网关故障 · 店长强关</text>
+
+          <!-- refunding -->
+          <rect x="720" y="56" width="190" height="80" rx="9" fill="#A96F1414" stroke="#A96F14" stroke-width="2.2"/>
+          <text x="815" y="88" class="s-mono" font-size="13" font-weight="600" text-anchor="middle" fill="#222A32">REFUNDING</text>
+          <text x="815" y="110" class="s-cn" font-size="9.8" text-anchor="middle" fill="#5C6670">退款在途（可并发多件）</text>
+
+          <rect x="700" y="356" width="210" height="84" rx="9" fill="#A96F1414" stroke="#A96F14" stroke-width="2.2"/>
+          <text x="805" y="386" class="s-mono" font-size="11.5" font-weight="600" text-anchor="middle" fill="#222A32">ABNORMAL_REFUNDING</text>
+          <text x="805" y="408" class="s-cn" font-size="9.8" text-anchor="middle" fill="#5C6670">晚到支付 / 错配 → 按实付全额退</text>
+
+          <!-- column 4 -->
+          <rect x="1000" y="36" width="220" height="74" rx="9" fill="#2E7D5B1A" stroke="#2E7D5B" stroke-width="2.2"/>
+          <text x="1110" y="66" class="s-mono" font-size="13" font-weight="600" text-anchor="middle" fill="#222A32">FULL_REFUNDED</text>
+          <text x="1110" y="88" class="s-cn" font-size="9.8" text-anchor="middle" fill="#5C6670">退款结清 · 生命周期终点</text>
+
+          <rect x="1000" y="196" width="220" height="74" rx="9" fill="#2E7D5B1A" stroke="#2E7D5B" stroke-width="2.2"/>
+          <text x="1110" y="226" class="s-mono" font-size="13" font-weight="600" text-anchor="middle" fill="#222A32">PARTIAL_REFUNDED</text>
+          <text x="1110" y="248" class="s-cn" font-size="9.8" text-anchor="middle" fill="#5C6670">部分退款已结清 · 可继续退</text>
+
+          <rect x="1000" y="416" width="230" height="84" rx="9" fill="#B93A2F14" stroke="#B93A2F" stroke-width="2.2"/>
+          <text x="1115" y="444" class="s-mono" font-size="11" font-weight="600" text-anchor="middle" fill="#222A32">REFUND_MANUAL_REQUIRED</text>
+          <text x="1115" y="466" class="s-cn" font-size="9.6" text-anchor="middle" fill="#5C6670">拒绝 / 重试耗尽 / 不变量冲突</text>
+
+          <!-- fan labels -->
+          <text x="305" y="225" class="s-cn halo" font-size="10" text-anchor="middle" fill="#222A32">支付成功 · 全匹配</text>
+          <text x="305" y="285" class="s-cn halo" font-size="10" text-anchor="middle" fill="#222A32">支付成功 · 不匹配</text>
+          <text x="305" y="345" class="s-cn halo" font-size="10" text-anchor="middle" fill="#222A32">支付失败</text>
+          <text x="305" y="405" class="s-cn halo" font-size="10" text-anchor="middle" fill="#222A32">收银员取消 · 确认未付</text>
+          <text x="305" y="465" class="s-cn halo" font-size="10" text-anchor="middle" fill="#222A32">超时 / 对账确认未付</text>
+          <text x="305" y="525" class="s-cn halo" font-size="10" text-anchor="middle" fill="#222A32">店长强关 + 令牌</text>
+
+          <text x="655" y="66" class="s-mono halo" font-size="10" text-anchor="middle" fill="#222A32">按件退款</text>
+          <text x="645" y="290" class="s-cn halo" font-size="10" text-anchor="middle" fill="#222A32">错配解决</text>
+          <text x="645" y="306" class="s-cn halo" font-size="9" text-anchor="middle" fill="#5C6670">（需审批）</text>
+
+          <text x="665" y="342" class="s-cn halo" font-size="9.5" text-anchor="middle" fill="#A96F14">晚到支付</text>
+          <text x="667" y="388" class="s-cn halo" font-size="9.5" text-anchor="middle" fill="#A96F14">支付成功</text>
+
+          <text x="955" y="60" class="s-cn halo" font-size="9.5" text-anchor="middle" fill="#5C6670">全部结算</text>
+          <text x="955" y="170" class="s-cn halo" font-size="9.5" text-anchor="middle" fill="#5C6670">部分结算</text>
+          <text x="955" y="318" class="s-cn halo" font-size="9.5" text-anchor="middle" fill="#5C6670">拒绝 / 耗尽 / 冲突</text>
+          <text x="955" y="434" class="s-cn halo" font-size="9" text-anchor="middle" fill="#5C6670">拒绝 / 耗尽</text>
+
+          <text x="1262" y="250" class="s-cn halo" font-size="9" text-anchor="middle" fill="#5C6670" transform="rotate(-90 1262 250)">退款结算回调 · 全额</text>
+          <text x="1304" y="300" class="s-cn halo" font-size="9" text-anchor="middle" fill="#5C6670" transform="rotate(-90 1304 300)">人工退款解决</text>
+
+          <!-- notes -->
+          <rect x="30" y="742" width="700" height="82" rx="10" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.5" stroke-dasharray="6 5"/>
+          <text x="46" y="768" class="s-cn" font-size="10.5" font-weight="600">幂等吸收（idempotent absorption）</text>
+          <text x="46" y="790" class="s-cn" font-size="9.6" fill="#5C6670">重复支付成功（同交易号）、重复支付失败、已结算退款回调 → 保持原状态并写审计。</text>
+          <text x="46" y="808" class="s-cn" font-size="9.6" fill="#5C6670">返回 200，永不 5xx；只有矛盾事件（如 PAID 后 PAY_FAILED）才升 P1。</text>
+
+          <rect x="760" y="742" width="530" height="82" rx="10" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.5" stroke-dasharray="6 5"/>
+          <text x="776" y="768" class="s-cn" font-size="10.5" font-weight="600">边角规则</text>
+          <text x="776" y="790" class="s-cn" font-size="9.6" fill="#5C6670">支付失败 + 超时 → 已过期；+ 收银员取消 → 已关闭。同单重试（RETRY_PAYMENT）仅规格对齐，本网关不产生。</text>
+          <text x="776" y="808" class="s-cn" font-size="9.6" fill="#5C6670">终态只对「新支付」封闭；晚到 PAY_SUCCESS 仍可进入 ABNORMAL_REFUNDING（INV-6）。</text>
+        </svg>
+      </div>
+      <figcaption>图 6 · 订单生命周期主路径。橙色「晚到支付」汇流是规则 10 的关键边：已取消、已过期、失败或强关的订单仍可能被网关确认已付，必须按实际支付金额自动全额退款。</figcaption>
+    </figure>
+
+    <div class="legend">
+      <span><i class="swatch" style="color: var(--blue)"></i>收款中</span>
+      <span><i class="swatch" style="color: var(--green)"></i>已收款 / 已退款</span>
+      <span><i class="swatch" style="color: var(--amber)"></i>资金在途</span>
+      <span><i class="swatch" style="color: var(--muted)"></i>支付终态（但可接晚到支付）</span>
+      <span><i class="swatch" style="color: var(--red)"></i>冻结 / 需人工</span>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>状态</th><th>类型</th><th>含义与出口</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><span class="st c-blue">PAYING</span></td><td>初始</td><td>POS 已建单并拿到支付码，等待网关结果；超时由扫描器推 <code>EXPIRE</code>。</td></tr>
+          <tr><td><span class="st c-green">PAID</span></td><td>已结算</td><td>实付金额、币种、商户、商户订单号与网关交易号全部匹配；实付金额按商品原价比例分摊到 <code>refundable_amount</code>（可退金额）。</td></tr>
+          <tr><td><span class="st c-red">AMOUNT_MISMATCH</span></td><td>冻结</td><td>金额或币种不符；库存冻结、P1 告警。唯一出口是 <code>RESOLVE_MISMATCH</code>（需审批）→ <code>ABNORMAL_REFUNDING</code>。</td></tr>
+          <tr><td><span class="st c-grey">PAY_FAILED</span></td><td>支付终态</td><td>网关明确失败；立即释放库存与购物篮守卫，异步 <code>CLOSE_ORDER</code> 只记录 <code>gateway_closed</code>，不转 <code>EXPIRED</code>。</td></tr>
+          <tr><td><span class="st c-grey">CLOSED</span></td><td>支付终态</td><td>收银员取消，且网关确认未付；关闭网关交易。收银员关闭是四种关单执行者之一。</td></tr>
+          <tr><td><span class="st c-grey">EXPIRED</span></td><td>支付终态</td><td>超时、丢回调或网关不可达；网关不可达时置 <code>need_reconcile</code> 并排 <code>STATUS_CHECK</code>。</td></tr>
+          <tr><td><span class="st c-grey">FORCE_CLOSED</span></td><td>支付终态</td><td>网关故障时的破窗强关（店长令牌）；跳过同步网关调用，释放本地库存，排 <code>STATUS_CHECK</code>。</td></tr>
+          <tr><td><span class="st c-amber">ABNORMAL_REFUNDING</span></td><td>资金在途</td><td>晚到支付或错配解决后的订单级全额退款；退款单 <code>item_id = null</code>，按实际支付金额退。</td></tr>
+          <tr><td><span class="st c-amber">REFUNDING</span></td><td>资金在途</td><td>至少一笔商品退款在途；结算回调决定去 <code>FULL_REFUNDED</code>、<code>PARTIAL_REFUNDED</code> 还是人工。</td></tr>
+          <tr><td><span class="st c-green">PARTIAL_REFUNDED</span></td><td>稳定</td><td>没有在途退款，已结算金额小于实付金额；可以继续发起商品退款。</td></tr>
+          <tr><td><span class="st c-green">FULL_REFUNDED</span></td><td>终态</td><td>没有在途退款、累计结算等于实付、每件商品 <code>refundable_qty = 0</code>；订单生命周期终点。</td></tr>
+          <tr><td><span class="st c-red">REFUND_MANUAL_REQUIRED</span></td><td>需人工</td><td>非重试拒绝、重试耗尽或退款不变量冲突；P1 告警，由财务/运营的 <code>MANUAL_REFUND_RESOLVED</code> 释放。</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="board" id="data">
+    <div class="board-head">
+      <h2>数据模型（persistence model）</h2>
+      <span class="tag">MySQL 8 · Flyway V1</span>
+    </div>
+    <p>九张表分成三组：订单与退款、门店库存、异步与审计。每张表都有 <code>version</code>；金额一律是 <code>BIGINT</code> 最小单位；订单表上的生成列 <code>active_basket_key</code> 配唯一索引，从数据库层挡住「同一购物篮并发建两单」。</p>
+
+    <figure>
+      <div class="diagram er">
+        <svg viewBox="0 0 1180 720" role="img" aria-label="数据模型图：订单、订单项与退款单；门店库存、库存预留与库存命令；审计日志、发件箱与 Webhook 回调。订单是各异步表的主聚合。">
+          <defs>
+            <marker id="er-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 Z" fill="#5C6670"/>
+            </marker>
+          </defs>
+
+          <text x="30" y="28" class="s-mono" font-size="10.5" letter-spacing="1.1" fill="#5C6670">ORDER / REFUND</text>
+          <text x="30" y="280" class="s-mono" font-size="10.5" letter-spacing="1.1" fill="#5C6670">STORE INVENTORY</text>
+          <text x="30" y="520" class="s-mono" font-size="10.5" letter-spacing="1.1" fill="#5C6670">ASYNC / AUDIT / CALLBACK</text>
+
+          <!-- t_order_item -->
+          <rect x="30" y="50" width="280" height="180" rx="9" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.8"/>
+          <text x="46" y="76" class="s-mono" font-size="12" font-weight="600">t_order_item（订单商品）</text>
+          <text x="46" y="100" class="s-mono" font-size="9.2" fill="#5C6670">order_id FK</text>
+          <text x="46" y="118" class="s-mono" font-size="9.2" fill="#5C6670">sku 商品编码 · qty 数量 · 单价</text>
+          <text x="46" y="136" class="s-mono" font-size="9.2" fill="#5C6670">refundable_qty</text>
+          <text x="46" y="154" class="s-mono" font-size="9.2" fill="#5C6670">refundable_amount_minor</text>
+          <text x="46" y="172" class="s-mono" font-size="9.2" fill="#5C6670">version</text>
+          <text x="46" y="202" class="s-cn" font-size="9" fill="#5C6670">退款按件扣减：数量与金额双守卫</text>
+
+          <!-- t_order -->
+          <rect x="390" y="40" width="340" height="200" rx="9" fill="#2F6FB00D" stroke="#2F6FB0" stroke-width="2.2"/>
+          <text x="408" y="68" class="s-mono" font-size="12.5" font-weight="600">t_order（订单）</text>
+          <text x="408" y="92" class="s-mono" font-size="9.2" fill="#5C6670">order_no UK · merchant / store / terminal</text>
+          <text x="408" y="110" class="s-mono" font-size="9.2" fill="#5C6670">basket_id · active_basket_key UK</text>
+          <text x="408" y="128" class="s-mono" font-size="9.2" fill="#5C6670">order_amount_minor / paid_amount_minor</text>
+          <text x="408" y="146" class="s-mono" font-size="9.2" fill="#5C6670">channel_tx_id（一单一交易）</text>
+          <text x="408" y="164" class="s-mono" font-size="9.2" fill="#5C6670">status · version · need_reconcile</text>
+          <text x="408" y="182" class="s-mono" font-size="9.2" fill="#5C6670">gateway_closed · payment_timeout_at</text>
+          <text x="408" y="212" class="s-cn" font-size="9" fill="#5C6670">CAS：id + status + version 三条件更新</text>
+
+          <!-- t_refund_order -->
+          <rect x="810" y="50" width="300" height="180" rx="9" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.8"/>
+          <text x="826" y="76" class="s-mono" font-size="12" font-weight="600">t_refund_order（退款单）</text>
+          <text x="826" y="100" class="s-mono" font-size="9.2" fill="#5C6670">refund_id UK（网关幂等键）</text>
+          <text x="826" y="118" class="s-mono" font-size="9.2" fill="#5C6670">order_id · item_id NULL（异常退）</text>
+          <text x="826" y="136" class="s-mono" font-size="9.2" fill="#5C6670">amount_minor / settled_amount_minor</text>
+          <text x="826" y="154" class="s-mono" font-size="9.2" fill="#5C6670">status · failure_code · version</text>
+          <text x="826" y="172" class="s-cn" font-size="9" fill="#5C6670">同步结果只代表受理，结算等签名回调</text>
+
+          <!-- relations band 1 -->
+          <line x1="310" y1="140" x2="384" y2="140" stroke="#5C6670" stroke-width="1.6" marker-end="url(#er-arrow)"/>
+          <text x="347" y="130" class="s-mono" font-size="9" text-anchor="middle" fill="#5C6670">N:1</text>
+          <line x1="730" y1="140" x2="804" y2="140" stroke="#5C6670" stroke-width="1.6" marker-end="url(#er-arrow)"/>
+          <text x="767" y="130" class="s-mono" font-size="9" text-anchor="middle" fill="#5C6670">1:N</text>
+
+          <!-- band 2 -->
+          <rect x="30" y="300" width="300" height="170" rx="9" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.8"/>
+          <text x="46" y="326" class="s-mono" font-size="12" font-weight="600">t_store_inventory（门店库存）</text>
+          <text x="46" y="350" class="s-mono" font-size="9.2" fill="#5C6670">UK (store_id, sku) 门店+商品编码</text>
+          <text x="46" y="368" class="s-mono" font-size="9.2" fill="#5C6670">allocated_qty</text>
+          <text x="46" y="386" class="s-mono" font-size="9.2" fill="#5C6670">online_hold_qty · pos_hold_qty</text>
+          <text x="46" y="404" class="s-mono" font-size="9.2" fill="#5C6670">safety_stock · version</text>
+          <text x="46" y="432" class="s-cn" font-size="9" fill="#5C6670">线下优先的冲突策略在这里落地</text>
+
+          <rect x="410" y="300" width="300" height="170" rx="9" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.8"/>
+          <text x="426" y="326" class="s-mono" font-size="12" font-weight="600">t_inventory_reservation（库存预留）</text>
+          <text x="426" y="350" class="s-mono" font-size="9.2" fill="#5C6670">UK (order_id, item_id)</text>
+          <text x="426" y="368" class="s-mono" font-size="9.2" fill="#5C6670">quantity · shortfall_qty</text>
+          <text x="426" y="386" class="s-mono" font-size="9.2" fill="#5C6670">status RESERVED / CONSUMED / RELEASED</text>
+          <text x="426" y="404" class="s-mono" font-size="9.2" fill="#5C6670">version</text>
+          <text x="426" y="432" class="s-cn" font-size="9" fill="#5C6670">PAID 消费 · 关单/过期释放 · 错配冻结</text>
+
+          <rect x="790" y="300" width="300" height="170" rx="9" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.8"/>
+          <text x="806" y="326" class="s-mono" font-size="12" font-weight="600">t_inventory_command（库存命令）</text>
+          <text x="806" y="350" class="s-mono" font-size="9.2" fill="#5C6670">type RESERVE / CONSUME / RELEASE</text>
+          <text x="806" y="368" class="s-mono" font-size="9.2" fill="#5C6670">UK idempotency_key</text>
+          <text x="806" y="386" class="s-mono" font-size="9.2" fill="#5C6670">status PENDING / SENT / DEAD_LETTER</text>
+          <text x="806" y="404" class="s-mono" font-size="9.2" fill="#5C6670">retry_count · next_retry_at</text>
+          <text x="806" y="432" class="s-cn" font-size="9" fill="#5C6670">库存发件箱：异步投递中央库存</text>
+
+          <line x1="330" y1="385" x2="404" y2="385" stroke="#5C6670" stroke-width="1.6" marker-end="url(#er-arrow)"/>
+          <text x="367" y="375" class="s-mono" font-size="9" text-anchor="middle" fill="#5C6670">门店+商品编码</text>
+          <line x1="710" y1="385" x2="784" y2="385" stroke="#5C6670" stroke-width="1.6" marker-end="url(#er-arrow)"/>
+          <text x="747" y="375" class="s-mono" font-size="9" text-anchor="middle" fill="#5C6670">order/item</text>
+
+          <!-- band 3 -->
+          <rect x="30" y="540" width="300" height="150" rx="9" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.8"/>
+          <text x="46" y="566" class="s-mono" font-size="12" font-weight="600">t_audit_log（审计日志）</text>
+          <text x="46" y="590" class="s-mono" font-size="9.2" fill="#5C6670">aggregate_type · aggregate_id</text>
+          <text x="46" y="608" class="s-mono" font-size="9.2" fill="#5C6670">event · from_state → to_state</text>
+          <text x="46" y="626" class="s-mono" font-size="9.2" fill="#5C6670">outcome · actor · detail JSON</text>
+          <text x="46" y="652" class="s-cn" font-size="9" fill="#5C6670">拒绝也写：REQUIRES_NEW 独立事务</text>
+
+          <rect x="410" y="540" width="300" height="150" rx="9" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.8"/>
+          <text x="426" y="566" class="s-mono" font-size="12" font-weight="600">t_outbox_event（发件箱）</text>
+          <text x="426" y="590" class="s-mono" font-size="9.2" fill="#5C6670">task_type REFUND / STATUS_CHECK / CLOSE_ORDER</text>
+          <text x="426" y="608" class="s-mono" font-size="9.2" fill="#5C6670">payload JSON</text>
+          <text x="426" y="626" class="s-mono" font-size="9.2" fill="#5C6670">status PENDING / SENT / DEAD_LETTER</text>
+          <text x="426" y="644" class="s-mono" font-size="9.2" fill="#5C6670">retry_count · next_retry_at</text>
+
+          <rect x="790" y="540" width="300" height="150" rx="9" fill="#FCFBF6" stroke="#2A323A" stroke-width="1.8"/>
+          <text x="806" y="566" class="s-mono" font-size="12" font-weight="600">t_webhook_callback（回调存证）</text>
+          <text x="806" y="590" class="s-mono" font-size="9.2" fill="#5C6670">callback_id UK</text>
+          <text x="806" y="608" class="s-mono" font-size="9.2" fill="#5C6670">event_type · verification_result</text>
+          <text x="806" y="626" class="s-mono" font-size="9.2" fill="#5C6670">processing_outcome</text>
+          <text x="806" y="644" class="s-mono" font-size="9.2" fill="#5C6670">raw_payload · replay_marker</text>
+          <text x="806" y="668" class="s-cn" font-size="9" fill="#5C6670">未知/不匹配回调存证，等待重放</text>
+
+          <!-- order -> outbox / audit -->
+          <path d="M 730 240 L 760 240 L 760 615 L 714 615" fill="none" stroke="#5C6670" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#er-arrow)"/>
+          <text x="768" y="500" class="s-mono" font-size="8.8" fill="#5C6670">aggregate_id</text>
+          <path d="M 390 240 L 350 240 L 350 615 L 334 615" fill="none" stroke="#5C6670" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#er-arrow)"/>
+          <text x="252" y="500" class="s-mono" font-size="8.8" fill="#5C6670">aggregate_id</text>
+        </svg>
+      </div>
+      <figcaption>图 7 · 九张表。订单是审计、发件箱与库存预留的主聚合；网关回调独立存证，未知或金额不匹配的回调不会碰订单，只等待人工重放。</figcaption>
+    </figure>
+
+    <div class="note">
+      <strong>为什么这些表存在</strong><br>
+      <code>t_order</code> 的 CAS 条件是 <code>id + status + version</code>，商品退款还要同时守卫 <code>refundable_qty</code> 与 <code>refundable_amount_minor</code>；<code>active_basket_key</code> 是 <code>STORED</code> 生成列，只在 <code>PAYING</code> / <code>AMOUNT_MISMATCH</code> 时取 <code>basket_id</code>，其余为 <code>NULL</code>，因此 <code>PAY_FAILED</code> 不会挡住同一购物篮的新订单。
+    </div>
+  </section>
+
+  <section class="board" id="invariants">
+    <div class="board-head">
+      <h2>业务不变量（business invariants）</h2>
+      <span class="tag">INV-1 … INV-9</span>
+    </div>
+    <p>这些是测试可审计的契约；与 <code>docs/spec.md</code> 冲突时以 <code>docs/invariants.md</code> 为准。每条规则在代码里都有落点，测试名带规则编号或不变量编号。</p>
+
+    <div class="cards">
+      <article class="card">
+        <h3><span class="id">INV-1</span> 全渠道库存，线下优先</h3>
+        <p>线上与线下共享一个库存池。POS 不能超卖线上已占用的库存，但也不能因为中央库存服务不可用而停止营业。线下成交优先于线上占用，记录短拣数量并发出 <code>ONLINE_ALLOCATION_SHORTFALL</code>。</p>
+      </article>
+      <article class="card">
+        <h3><span class="id">INV-2</span> 一单一交易</h3>
+        <p>本地商户单号与网关交易号一对一。同一订单绝不被提交两次；<code>PAYING</code> 中再次提交会被拒绝，重复扫码复用同一个网关交易。重试创建新订单，不在旧订单上重试。</p>
+      </article>
+      <article class="card">
+        <h3><span class="id">INV-3</span> 回调成对匹配</h3>
+        <p>商户订单号（<code>orderNo</code>）与网关交易号（<code>channelTxId</code>）必须同时匹配。不匹配的一对是不变量违规，不是业务场景：存回调、升 P1、不处理也不退款；跨订单重复扣款由购物篮ID（<code>basketId</code>）对账发现。</p>
+      </article>
+      <article class="card">
+        <h3><span class="id">INV-4</span> 不做同单重试</h3>
+        <p>失败后重新收款要先关闭旧订单，再用同一购物篮ID（<code>basketId</code>）创建一张新的普通订单。旧订单保持终态、永不复活；<code>RETRY_PAYMENT</code> 仅为规格对齐保留。</p>
+      </article>
+      <article class="card">
+        <h3><span class="id">INV-5</span> 明确失败保持失败</h3>
+        <p>明确的支付失败保持 <code>PAY_FAILED</code>，绝不转成 <code>EXPIRED</code>；立即释放购物篮守卫与库存。系统清理关单异步执行，只记录 <code>gateway_closed</code>。<code>EXPIRED</code> 只留给超时、丢回调或未知结果。</p>
+      </article>
+      <article class="card">
+        <h3><span class="id">INV-6</span> 支付终态并非不可变</h3>
+        <p><code>CLOSED</code>、<code>EXPIRED</code>、<code>FORCE_CLOSED</code> 不接受新支付，但晚到的 <code>PAY_SUCCESS</code> 或对账结果仍可把它们推入 <code>ABNORMAL_REFUNDING</code>。<code>PAID</code> 不是终点，<code>FULL_REFUNDED</code> 才是。</p>
+      </article>
+      <article class="card">
+        <h3><span class="id">INV-7</span> 购物篮跨订单，不拆单</h3>
+        <p>购物篮ID（<code>basketId</code>）标识物理购物篮，不标识订单。同篮新单换新商户订单号（<code>orderNo</code>）、复用购物篮ID（<code>basketId</code>），旧单不因篮子而复活。一篮只能成功支付一次；<code>PAYING</code> 或 <code>AMOUNT_MISMATCH</code> 时同篮新单直接 <code>ACTIVE_PAYMENT_EXISTS</code>。</p>
+      </article>
+      <article class="card">
+        <h3><span class="id">INV-8</span> 关单必须点名执行者</h3>
+        <p>永远说清楚是谁关单：收银员手动关闭、店长强关、系统清理关闭、对账关闭。<code>CLOSE_ORDER</code> 是系统发起的异步清理。关单返回「已支付」时必须回灌 <code>PAY_SUCCESS</code>，先查网关拿到真实金额，再按实际支付金额自动退款。</p>
+      </article>
+      <article class="card">
+        <h3><span class="id">INV-9</span> 范围护栏</h3>
+        <p>线上订单履约、改派、替换与线上退款不在本仓库范围内。本仓库只产出短拣事件与对账数据；这条不是运行时逻辑，是评审边界。</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="board" id="status">
+    <div class="board-head">
+      <h2>当前进度（implementation status）</h2>
+      <span class="tag">HEAD 8bb1b07 · 2026-12-03</span>
+    </div>
+    <p>按 <code>.superpowers/sdd/2026-12-03-resilient-payment-fsm/progress.md</code> 的账本：24 个任务完成 16 个。FSM 决策层（40 条接受转移 + 8 条拒绝/空操作）已完整；剩余风险集中在执行层，而不是状态矩阵。</p>
+
+    <div class="split">
+      <div>
+        <h3 style="margin-top: 0; color: var(--green)">已完成 ✓</h3>
+        <ul class="tasklist done">
+          <li><span class="mark">✓</span><span>构建、UTC 时钟、异步与调度配置 <span class="what">Tasks 1</span></span></li>
+          <li><span class="mark">✓</span><span>金额、枚举、快照、转移上下文 <span class="what">Task 2</span></span></li>
+          <li><span class="mark">✓</span><span>纯 FSM 引擎与规则 1–16 全部转移行 <span class="what">Tasks 3–4</span></span></li>
+          <li><span class="mark">✓</span><span>金额分摊与退款数学（零舍入误差） <span class="what">Task 5</span></span></li>
+          <li><span class="mark">✓</span><span>Flyway 九表、实体映射、原生 CAS 仓库 <span class="what">Tasks 6–8</span></span></li>
+          <li><span class="mark">✓</span><span>Redis 锁 / 幂等 / 冷却，Webhook 验签与防重放 <span class="what">Tasks 9–10</span></span></li>
+          <li><span class="mark">✓</span><span>网关抽象、假网关、JD Pay 关闭/退款码映射 <span class="what">Task 11</span></span></li>
+          <li><span class="mark">✓</span><span>门店库存池、预留、物理优先短拣 <span class="what">Task 12</span></span></li>
+          <li><span class="mark">✓</span><span>审计服务（拒绝行用 REQUIRES_NEW 存活） <span class="what">Task 13</span></span></li>
+          <li><span class="mark">✓</span><span>五层管道骨架：锁、CAS、outbox、审计 <span class="what">Task 14</span></span></li>
+          <li><span class="mark">✓</span><span>建单、活跃支付守卫、幂等与支付码重试 <span class="what">Task 15</span></span></li>
+          <li><span class="mark">✓</span><span>支付回调、晚到支付、网关交易号成对关联 <span class="what">Task 16</span></span></li>
+        </ul>
+      </div>
+      <div>
+        <h3 style="margin-top: 0; color: var(--amber)">待完成 ○</h3>
+        <ul class="tasklist todo">
+          <li><span class="mark">○</span><span>取消、强关、过期、状态查询、对账结果 <span class="what">Task 17</span></span></li>
+          <li><span class="mark">○</span><span>退款发起、结算、失败分类、人工解决 <span class="what">Task 18</span></span></li>
+          <li><span class="mark">○</span><span>Outbox processor：REFUND / STATUS_CHECK / CLOSE_ORDER <span class="what">Task 19</span></span></li>
+          <li><span class="mark">○</span><span>调度器：stale scanner、预留回收、重复支付对账 <span class="what">Task 20</span></span></li>
+          <li><span class="mark">○</span><span>Token、限流、错误信封 <span class="what">Task 21</span></span></li>
+          <li><span class="mark">○</span><span>POS 控制器（建单 / 取消 / 强关 / 退款 / 查询） <span class="what">Task 22</span></span></li>
+          <li><span class="mark">○</span><span>Webhook、Internal、Demo 控制器 <span class="what">Task 23</span></span></li>
+          <li><span class="mark">○</span><span>端到端脚本、README、最终验证 <span class="what">Task 24</span></span></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="note">
+      <strong>验证与文档滞后</strong><br>
+      进度账本记录 <code>./mvnw clean test</code> → <code>164/164</code> 通过（<code>8bb1b07</code>）。当前 <code>src/main/java/.../web</code> 只有 <code>AuthPrincipal</code>，没有任何控制器，所以 <code>docs/api.md</code> 与 <code>openapi.yaml</code> 现在还是契约、不是可调用的 API；<code>README.md</code> 的 Status 与 <code>docs/test-traceability.md</code> 的测试计数（144）也尚未随实现更新。
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  资料来源：<code>docs/spec.md</code> · <code>docs/state-machine.md</code> · <code>docs/invariants.md</code> · <code>docs/api.md</code> · <code>docs/superpowers/specs/2026-12-02-resilient-payment-fsm-design.md</code> · <code>.superpowers/sdd/2026-12-03-resilient-payment-fsm/progress.md</code>。图与代码状态截至 <code>8bb1b07</code>（2026-12-03）。
+</footer>
