@@ -22,6 +22,17 @@ The project models the hard parts of payment consistency rather than CRUD:
 | Security | `javax.crypto.Mac`, `java.security.Signature`, `MessageDigest.isEqual` |
 | Testing | JUnit 5, Testcontainers (MySQL + Redis), multi-threaded race tests |
 
+## Modules
+
+| Module | Contents |
+| --- | --- |
+| `channel-spi` | Channel-facing contracts only: `PaymentGatewayClient`, `PaymentGatewayAdapter`, `WebhookAdapter`, command/result records, and the normalized domain vocabulary they share. No Spring, JPA, or transport dependency. |
+| `payment-service` | The engine application: FSM, pipelines, outboxes, schedulers, HTTP API, adapters, and tests. |
+
+A channel team compiles against `channel-spi` alone, implements the two interfaces, and ships an
+adapter jar that the service discovers as a Spring bean. `PaymentPipeline`,
+`OrderTransitionTable`, and `FsmEngine` stay inside `payment-service` and are not a public API.
+
 ## Documentation
 
 - [docs/spec.md](docs/spec.md) — full specification: architecture, the five-layer defense pipeline, and the sixteen required state transitions.
@@ -47,16 +58,28 @@ adapter from the order's `channel`; an unknown channel falls back to `gateway.de
 ```yaml
 gateway:
   default-channel: default
+  call-timeout: 3s
+  request-threads: 4
+  request-queue: 16
+  outbox-threads: 1
+  outbox-queue: 32
   channels:
     jdpay:
       merchant-id: M001
       currency: CNY
       mode: UP
       query-timeout: 3s
+      call-timeout: 2s
 ```
 
 Adding a channel means adding an adapter bean and its configuration; the FSM, payment pipeline, and
 outbox do not change. The demo profile uses `FakePaymentGateway` as the default adapter.
+
+Every channel gets its own bounded request pool and outbox pool. Synchronous calls run on the
+request pool with a per-call timeout; outbox rows are dispatched per channel in parallel, so a slow
+or hung channel cannot occupy another channel's threads. A full pool rejects new work instead of
+running it on the caller's thread. The HTTP client and its connection pool belong to the channel
+adapter, because each vendor SDK has its own transport.
 
 Webhook callbacks are routed by channel path: `/api/v1/webhooks/{channel}/pay` and
 `/api/v1/webhooks/{channel}/refund`. A channel implements `WebhookAdapter` for its header names,
@@ -84,7 +107,7 @@ docker compose up -d
 Then run the application against those dependencies:
 
 ```bash
-./mvnw spring-boot:run
+./mvnw spring-boot:run -pl payment-service
 ```
 
 The service starts on `http://localhost:8080`. POS and operations callers present an
@@ -98,7 +121,7 @@ The demo profile supplies deterministic gateway and webhook secrets and enables 
 endpoints under `/api/v1/internal/demo`:
 
 ```bash
-./mvnw spring-boot:run -Dspring-boot.run.profiles=demo
+./mvnw spring-boot:run -pl payment-service -Dspring-boot.run.profiles=demo
 ```
 
 Demo credentials:

@@ -1,0 +1,1539 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Payment FSM Matrix</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+  :root {
+    --paper: #f5f4ef;
+    --surface: #fffef9;
+    --surface-2: #eeece4;
+    --ink: #172026;
+    --muted: #5c6b73;
+    --line: #d7d4c8;
+    --line-strong: #b9b5a7;
+    --blue: #2457c5;
+    --blue-soft: #e7edfc;
+    --green: #1f7a4d;
+    --green-soft: #e4f3eb;
+    --amber: #a86400;
+    --amber-soft: #fbf0dc;
+    --red: #b23a32;
+    --red-soft: #fbe8e6;
+    --violet: #6a4c93;
+    --violet-soft: #f0eafa;
+    --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    color-scheme: light;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --paper: #0f1518;
+      --surface: #161f24;
+      --surface-2: #1d282e;
+      --ink: #e8ece9;
+      --muted: #9aa8ad;
+      --line: #2b373d;
+      --line-strong: #45545c;
+      --blue: #7aa2ff;
+      --blue-soft: #1b2a4d;
+      --green: #6fd3a3;
+      --green-soft: #143529;
+      --amber: #f0b35a;
+      --amber-soft: #3a2a12;
+      --red: #ff8b82;
+      --red-soft: #3d1f1d;
+      --violet: #c3a6f0;
+      --violet-soft: #2d2340;
+      color-scheme: dark;
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --paper: #0f1518;
+    --surface: #161f24;
+    --surface-2: #1d282e;
+    --ink: #e8ece9;
+    --muted: #9aa8ad;
+    --line: #2b373d;
+    --line-strong: #45545c;
+    --blue: #7aa2ff;
+    --blue-soft: #1b2a4d;
+    --green: #6fd3a3;
+    --green-soft: #143529;
+    --amber: #f0b35a;
+    --amber-soft: #3a2a12;
+    --red: #ff8b82;
+    --red-soft: #3d1f1d;
+    --violet: #c3a6f0;
+    --violet-soft: #2d2340;
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 16px;
+    line-height: 1.65;
+    padding: 34px max(20px, env(safe-area-inset-left)) 64px max(20px, env(safe-area-inset-right));
+  }
+
+  .page {
+    max-width: 1120px;
+    margin: 0 auto;
+    display: grid;
+    gap: 42px;
+  }
+
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  h1, h2, h3 {
+    margin: 0;
+    text-wrap: balance;
+    letter-spacing: -0.02em;
+  }
+
+  h1 {
+    font-size: clamp(2rem, 5vw, 3.5rem);
+    line-height: 1.05;
+    font-weight: 600;
+    max-width: 18ch;
+  }
+
+  h2 {
+    font-size: clamp(1.35rem, 3vw, 1.9rem);
+    font-weight: 600;
+  }
+
+  h3 {
+    font-size: 1rem;
+    font-weight: 600;
+  }
+
+  p { margin: 0; }
+
+  a { color: var(--blue); text-underline-offset: 3px; }
+
+  .hero {
+    display: grid;
+    gap: 18px;
+    padding-bottom: 8px;
+  }
+
+  .lede {
+    font-size: clamp(1.02rem, 2vw, 1.2rem);
+    color: var(--muted);
+    max-width: 72ch;
+  }
+
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .chip {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    padding: 5px 10px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  .chip.green { color: var(--green); border-color: color-mix(in srgb, var(--green) 40%, var(--line)); }
+  .chip.red { color: var(--red); border-color: color-mix(in srgb, var(--red) 40%, var(--line)); }
+  .chip.amber { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 40%, var(--line)); }
+  .chip.violet { color: var(--violet); border-color: color-mix(in srgb, var(--violet) 40%, var(--line)); }
+
+  section {
+    display: grid;
+    gap: 18px;
+  }
+
+  .section-head {
+    display: grid;
+    gap: 6px;
+    max-width: 78ch;
+  }
+
+  .section-head p { color: var(--muted); }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 20px;
+  }
+
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  .steps {
+    display: grid;
+    gap: 0;
+  }
+
+  .step {
+    display: grid;
+    grid-template-columns: 34px 1fr;
+    gap: 12px;
+    padding: 14px 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .step:first-child { border-top: 0; padding-top: 0; }
+  .step:last-child { padding-bottom: 0; }
+
+  .step-num {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--blue);
+    font-weight: 600;
+    padding-top: 2px;
+  }
+
+  .step p { color: var(--muted); margin-top: 3px; }
+
+  figure {
+    margin: 0;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 16px;
+    display: grid;
+    gap: 12px;
+  }
+
+  figure svg {
+    width: 100%;
+    height: auto;
+    display: block;
+    overflow: visible;
+  }
+
+  figcaption {
+    color: var(--muted);
+    font-size: 0.9rem;
+    line-height: 1.55;
+    border-top: 1px solid var(--line);
+    padding-top: 10px;
+  }
+
+  .fig-title {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .node { fill: var(--surface-2); stroke: var(--line-strong); stroke-width: 1.4; }
+  .node.payment { stroke: var(--blue); }
+  .node.refund { stroke: var(--green); }
+  .node.manual { stroke: var(--violet); }
+  .node.terminal { stroke: var(--muted); }
+  .node.start { fill: var(--blue-soft); stroke: var(--blue); stroke-width: 2; }
+  .node-text { fill: var(--ink); font-family: var(--mono); font-size: 11.5px; font-weight: 600; }
+  .node-sub { fill: var(--muted); font-family: var(--mono); font-size: 9.5px; }
+
+  .edge { fill: none; stroke: var(--muted); stroke-width: 1.4; }
+  .edge.accepted { stroke: var(--green); }
+  .edge.blue { stroke: var(--blue); }
+  .edge.late { stroke: var(--red); stroke-dasharray: 6 4; }
+  .edge.retry { stroke: var(--amber); stroke-dasharray: 4 4; }
+  .edge.manual { stroke: var(--violet); }
+  .edge-label { fill: var(--muted); font-family: var(--mono); font-size: 9.5px; }
+  .edge-label.red { fill: var(--red); }
+  .edge-label.green { fill: var(--green); }
+  .edge-label.amber { fill: var(--amber); }
+
+  .flow-node { fill: var(--surface-2); stroke: var(--line-strong); stroke-width: 1.4; }
+  .flow-node.start, .flow-node.commit { fill: var(--blue-soft); stroke: var(--blue); }
+  .flow-node.action { fill: var(--green-soft); stroke: var(--green); }
+  .flow-node.reject { fill: var(--red-soft); stroke: var(--red); }
+  .flow-node.decision { fill: var(--amber-soft); stroke: var(--amber); }
+  .flow-node.manual { fill: var(--violet-soft); stroke: var(--violet); }
+  .flow-text { fill: var(--ink); font-family: var(--mono); font-size: 10.5px; font-weight: 600; }
+  .flow-sub { fill: var(--muted); font-family: var(--mono); font-size: 8.8px; }
+  .flow-edge { fill: none; stroke: var(--muted); stroke-width: 1.3; }
+  .flow-edge.yes { stroke: var(--green); }
+  .flow-edge.no { stroke: var(--red); }
+  .flow-edge.violet { stroke: var(--violet); }
+  .flow-label { fill: var(--muted); font-family: var(--mono); font-size: 9px; }
+  .flow-label.green { fill: var(--green); }
+  .flow-label.red { fill: var(--red); }
+
+  .lane { fill: var(--surface-2); opacity: 0.45; }
+  .lane-label {
+    fill: var(--muted);
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+
+  .table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface);
+    -webkit-overflow-scrolling: touch;
+  }
+
+  table {
+    border-collapse: collapse;
+    width: 100%;
+    min-width: 760px;
+    font-size: 0.82rem;
+  }
+
+  table.matrix {
+    table-layout: auto;
+    min-width: 1080px;
+    font-size: 0.72rem;
+  }
+
+  table.matrix th,
+  table.matrix td {
+    padding: 7px 8px;
+    overflow-wrap: normal;
+  }
+
+  table.matrix th:first-child { min-width: 128px; }
+
+  table.matrix.refund-matrix th:first-child { min-width: 172px; }
+
+  table.matrix.unified-matrix { min-width: 1920px; font-size: 0.66rem; }
+  table.matrix.unified-matrix th:first-child { min-width: 176px; }
+
+  table.matrix tbody th { white-space: nowrap; }
+
+  .glossary {
+    display: grid;
+    gap: 14px;
+  }
+
+  .glossary div {
+    display: grid;
+    grid-template-columns: 190px 1fr;
+    gap: 14px;
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
+  }
+
+  .glossary div:first-child { border-top: 0; padding-top: 0; }
+
+  .glossary dt {
+    font-family: var(--mono);
+    font-size: 0.8rem;
+    color: var(--blue);
+    font-weight: 600;
+    line-height: 1.45;
+  }
+
+  .glossary dd {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.92rem;
+    line-height: 1.6;
+  }
+
+  @media (max-width: 760px) {
+    .glossary div { grid-template-columns: 1fr; gap: 4px; }
+  }
+
+  th, td {
+    padding: 9px 10px;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    vertical-align: top;
+  }
+
+  thead th {
+    position: sticky;
+    top: 0;
+    background: var(--surface-2);
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+    font-weight: 500;
+    z-index: 1;
+  }
+
+  tbody th {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+    position: sticky;
+    left: 0;
+    background: var(--surface);
+    border-right: 1px solid var(--line);
+    z-index: 0;
+  }
+
+  tbody tr:last-child td, tbody tr:last-child th { border-bottom: 0; }
+
+  td { color: var(--muted); }
+  td code, th code { font-family: var(--mono); font-size: 0.92em; }
+
+  .move { color: var(--green); font-weight: 500; }
+  .same { color: var(--blue); }
+  .reject { color: var(--red); }
+  .guard { color: var(--amber); font-size: 0.78em; display: block; margin-top: 2px; }
+  .none { color: var(--line-strong); }
+  .stack { display: block; }
+  .stack + .stack { margin-top: 3px; }
+
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--muted);
+  }
+
+  .legend span::before {
+    content: "";
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 2px;
+    margin-right: 5px;
+    vertical-align: -1px;
+  }
+
+  .legend .l-move::before { background: var(--green); }
+  .legend .l-same::before { background: var(--blue); }
+  .legend .l-reject::before { background: var(--red); }
+  .legend .l-none::before { background: var(--line-strong); }
+
+  .headers {
+    display: grid;
+    gap: 0;
+  }
+
+  .header-row {
+    display: grid;
+    grid-template-columns: 190px 1fr;
+    gap: 16px;
+    padding: 15px 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .header-row:first-child { border-top: 0; padding-top: 0; }
+  .header-row:last-child { padding-bottom: 0; }
+
+  .header-name {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--blue);
+    font-weight: 600;
+    word-break: break-word;
+  }
+
+  .header-body p + p { margin-top: 6px; }
+  .header-body .prod { color: var(--muted); font-size: 0.9rem; }
+  .prod strong { color: var(--ink); font-weight: 600; }
+
+  .links {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .link-card {
+    display: grid;
+    gap: 6px;
+    padding: 16px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface);
+    text-decoration: none;
+    color: inherit;
+  }
+
+  .link-card:hover { border-color: var(--blue); }
+  .link-card .label { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+  .link-card .url { font-family: var(--mono); font-size: 0.86rem; color: var(--blue); overflow-wrap: anywhere; }
+  .link-card .note { font-size: 0.86rem; color: var(--muted); }
+
+  code.inline {
+    font-family: var(--mono);
+    font-size: 0.88em;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    padding: 1px 5px;
+  }
+
+  .callout {
+    border-left: 3px solid var(--amber);
+    background: var(--amber-soft);
+    padding: 12px 14px;
+    border-radius: 0 10px 10px 0;
+    font-size: 0.92rem;
+    color: var(--ink);
+  }
+
+  @media (max-width: 760px) {
+    body { padding-top: 24px; }
+    .grid-2, .links { grid-template-columns: 1fr; }
+    .header-row { grid-template-columns: 1fr; gap: 4px; }
+    table { font-size: 0.78rem; }
+    th, td { padding: 8px; }
+  }
+</style>
+
+</head>
+<body>
+<div class="page">
+  <header class="hero">
+    <div class="eyebrow">Order lifecycle · strict transition table</div>
+    <h1>Every legal move is a row — everything else is rejected.</h1>
+    <p class="lede">
+      The order state machine is table-driven: <code class="inline">OrderTransitionTable</code>
+      registers each accepted transition as <strong>(from state, event, ordered guard) → target state,
+      actions, reason</strong>. <code class="inline">FsmEngine</code> looks the event up in that
+      state's row, evaluates guards in order, and returns a rejection for any undefined or
+      unsatisfied pair. There is no implicit fall-through.
+    </p>
+    <div class="chips">
+      <span class="chip">12 states</span>
+      <span class="chip">16 rule families</span>
+      <span class="chip green">accepted → CAS + audit + outbox</span>
+      <span class="chip amber">guarded → ordered predicates</span>
+      <span class="chip red">undefined / rejected → 422</span>
+    </div>
+  </header>
+
+  <section>
+    <div class="section-head">
+      <div class="eyebrow">How the table decides</div>
+      <h2>Lookup, guard, decide, commit</h2>
+      <p>The event is never interpreted ad hoc. A missing pair is a rejection, not a no-op, and a failed guard is a rejection with a machine-readable reason.</p>
+    </div>
+    <div class="card">
+      <div class="steps">
+        <div class="step">
+          <div class="step-num">01</div>
+          <div>
+            <h3>Resolve the row</h3>
+            <p>Key the table by <code class="inline">(currentState, event)</code>. If no row exists, return <code class="inline">REJECT / unsupported</code>.</p>
+          </div>
+        </div>
+        <div class="step">
+          <div class="step-num">02</div>
+          <div>
+            <h3>Evaluate guards in order</h3>
+            <p>Rows are ordered. The first guard that passes chooses the target; later rows are not considered. A row with <code class="inline">ALWAYS</code> is the explicit fallback.</p>
+          </div>
+        </div>
+        <div class="step">
+          <div class="step-num">03</div>
+          <div>
+            <h3>Return a typed decision</h3>
+            <p>The decision carries outcome, kind (<code class="inline">ACCEPT</code>, <code class="inline">IDEMPOTENT</code>, <code class="inline">RETRYABLE</code>, <code class="inline">NEEDS_QUERY</code>, <code class="inline">ANOMALY_ALERT</code>), target state, action set, and reason.</p>
+          </div>
+        </div>
+        <div class="step">
+          <div class="step-num">04</div>
+          <div>
+            <h3>Commit with compare-and-swap</h3>
+            <p>The pipeline writes the target only if status and version still match, then records audit intent and any outbox task in the same transaction.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <div class="eyebrow">Execution flow</div>
+      <h2>From event to committed decision</h2>
+      <p>This is the non-creation trigger path used by callbacks, operator actions, expiry, and reconciliation. Order creation has its own transaction in <code class="inline">OrderService</code>.</p>
+    </div>
+
+    <figure>
+      <div class="fig-title">Figure 3 — pipeline execution</div>
+      <svg viewBox="0 0 1100 1180" role="img" aria-label="Flowchart: load the order, optionally query the gateway before the lock, acquire the order lock, build the transition context, call the engine, branch on reject, same-state, or move, then CAS, apply actions, commit, dispatch after commit, and release the lock.">
+        <defs>
+          <marker id="f-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--muted)"/></marker>
+          <marker id="f-arrow-green" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--green)"/></marker>
+          <marker id="f-arrow-red" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--red)"/></marker>
+          <marker id="f-arrow-blue" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--blue)"/></marker>
+        </defs>
+
+        <rect class="flow-node start" x="340" y="20" width="220" height="44" rx="10"/>
+        <text class="flow-text" x="450" y="47" text-anchor="middle">Trigger event</text>
+
+        <rect class="flow-node" x="340" y="90" width="220" height="44" rx="9"/>
+        <text class="flow-text" x="450" y="117" text-anchor="middle">Load order by orderNo</text>
+
+        <polygon class="flow-node decision" points="450,160 520,198 450,236 380,198"/>
+        <text class="flow-text" x="450" y="195" text-anchor="middle">Gateway</text>
+        <text class="flow-text" x="450" y="208" text-anchor="middle">needed?</text>
+
+        <rect class="flow-node action" x="60" y="160" width="220" height="50" rx="9"/>
+        <text class="flow-text" x="170" y="181" text-anchor="middle">Query gateway</text>
+        <text class="flow-sub" x="170" y="197" text-anchor="middle">before the lock</text>
+
+        <rect class="flow-node" x="330" y="270" width="240" height="44" rx="9"/>
+        <text class="flow-text" x="450" y="291" text-anchor="middle">Acquire order lock</text>
+        <text class="flow-sub" x="450" y="306" text-anchor="middle">Redis owner token · 5s</text>
+
+        <rect class="flow-node" x="330" y="340" width="240" height="44" rx="9"/>
+        <text class="flow-text" x="450" y="367" text-anchor="middle">Begin short transaction</text>
+
+        <rect class="flow-node" x="300" y="410" width="300" height="50" rx="9"/>
+        <text class="flow-text" x="450" y="431" text-anchor="middle">Build TransitionContext</text>
+        <text class="flow-sub" x="450" y="447" text-anchor="middle">snapshot · observation · guard inputs</text>
+
+        <rect class="flow-node" x="330" y="490" width="240" height="44" rx="9"/>
+        <text class="flow-text" x="450" y="511" text-anchor="middle">engine.decide(...)</text>
+        <text class="flow-sub" x="450" y="526" text-anchor="middle">pure lookup + ordered guards</text>
+
+        <polygon class="flow-node decision" points="450,560 530,600 450,640 370,600"/>
+        <text class="flow-text" x="450" y="596" text-anchor="middle">Outcome?</text>
+        <text class="flow-sub" x="450" y="611" text-anchor="middle">REJECT / SAME / MOVE</text>
+
+        <rect class="flow-node reject" x="40" y="580" width="220" height="50" rx="9"/>
+        <text class="flow-text" x="150" y="601" text-anchor="middle">Audit rejected</text>
+        <text class="flow-sub" x="150" y="617" text-anchor="middle">REQUIRES_NEW</text>
+
+        <rect class="flow-node reject" x="40" y="660" width="220" height="50" rx="9"/>
+        <text class="flow-text" x="150" y="681" text-anchor="middle">Return rejection</text>
+        <text class="flow-sub" x="150" y="697" text-anchor="middle">422 INVALID_TRANSITION</text>
+
+        <rect class="flow-node" x="300" y="680" width="240" height="50" rx="9"/>
+        <text class="flow-text" x="420" y="701" text-anchor="middle">Apply actions + audit</text>
+        <text class="flow-sub" x="420" y="717" text-anchor="middle">no state change</text>
+
+        <rect class="flow-node" x="720" y="580" width="220" height="50" rx="9"/>
+        <text class="flow-text" x="830" y="601" text-anchor="middle">MOVE decision</text>
+        <text class="flow-sub" x="830" y="617" text-anchor="middle">target != current</text>
+
+        <rect class="flow-node" x="720" y="650" width="220" height="44" rx="9"/>
+        <text class="flow-text" x="830" y="677" text-anchor="middle">CAS status + version</text>
+
+        <polygon class="flow-node decision" points="830,720 900,758 830,796 760,758"/>
+        <text class="flow-text" x="830" y="762" text-anchor="middle">CAS ok?</text>
+
+        <rect class="flow-node action" x="720" y="830" width="240" height="56" rx="9"/>
+        <text class="flow-text" x="840" y="851" text-anchor="middle">Apply actions + audit</text>
+        <text class="flow-sub" x="840" y="867" text-anchor="middle">inventory · refund · outbox · alert</text>
+
+        <rect class="flow-node reject" x="720" y="920" width="240" height="56" rx="9"/>
+        <text class="flow-text" x="840" y="941" text-anchor="middle">Re-read with lock</text>
+        <text class="flow-sub" x="840" y="957" text-anchor="middle">re-evaluate once</text>
+
+        <rect class="flow-node reject" x="720" y="1000" width="240" height="50" rx="9"/>
+        <text class="flow-text" x="840" y="1021" text-anchor="middle">Retryable error</text>
+        <text class="flow-sub" x="840" y="1037" text-anchor="middle">409 / caller retries</text>
+
+        <rect class="flow-node commit" x="330" y="830" width="240" height="50" rx="9"/>
+        <text class="flow-text" x="450" y="851" text-anchor="middle">Commit transaction</text>
+        <text class="flow-sub" x="450" y="867" text-anchor="middle">business + audit intent + outbox</text>
+
+        <rect class="flow-node" x="330" y="910" width="260" height="50" rx="9"/>
+        <text class="flow-text" x="460" y="931" text-anchor="middle">afterCommit · async first attempt</text>
+        <text class="flow-sub" x="460" y="947" text-anchor="middle">outside the request thread</text>
+
+        <rect class="flow-node" x="330" y="980" width="260" height="50" rx="9"/>
+        <text class="flow-text" x="460" y="1001" text-anchor="middle">Sweeper fallback</text>
+        <text class="flow-sub" x="460" y="1017" text-anchor="middle">PENDING rows whose time is due</text>
+
+        <rect class="flow-node" x="330" y="1050" width="220" height="44" rx="9"/>
+        <text class="flow-text" x="440" y="1077" text-anchor="middle">Release lock (finally)</text>
+
+        <rect class="flow-node start" x="360" y="1120" width="160" height="40" rx="20"/>
+        <text class="flow-text" x="440" y="1145" text-anchor="middle">Return result</text>
+
+        <path class="flow-edge" marker-end="url(#f-arrow)" d="M450,64 L450,90"/>
+        <path class="flow-edge" marker-end="url(#f-arrow)" d="M450,134 L450,160"/>
+        <path class="flow-edge yes" marker-end="url(#f-arrow-green)" d="M380,198 C340,198 320,185 280,185"/>
+        <text class="flow-label green" x="300" y="180">yes</text>
+        <path class="flow-edge" marker-end="url(#f-arrow)" d="M170,210 L170,292 L330,292"/>
+        <path class="flow-edge no" marker-end="url(#f-arrow-red)" d="M450,236 L450,270"/>
+        <text class="flow-label red" x="458" y="258">no</text>
+        <path class="flow-edge" marker-end="url(#f-arrow)" d="M450,314 L450,340"/>
+        <path class="flow-edge" marker-end="url(#f-arrow)" d="M450,384 L450,410"/>
+        <path class="flow-edge" marker-end="url(#f-arrow)" d="M450,460 L450,490"/>
+        <path class="flow-edge" marker-end="url(#f-arrow)" d="M450,534 L450,560"/>
+
+        <path class="flow-edge no" marker-end="url(#f-arrow-red)" d="M370,600 L260,605"/>
+        <text class="flow-label red" x="290" y="592">REJECT</text>
+        <path class="flow-edge" marker-end="url(#f-arrow)" d="M150,630 L150,660"/>
+        <path class="flow-edge" marker-end="url(#f-arrow)" d="M150,710 L150,740"/>
+
+        <path class="flow-edge" marker-end="url(#f-arrow)" d="M450,640 L450,680"/>
+        <text class="flow-label" x="458" y="664">SAME_STATE</text>
+        <path class="flow-edge" marker-end="url(#f-arrow)" d="M420,730 L420,830"/>
+
+        <path class="flow-edge yes" marker-end="url(#f-arrow-green)" d="M530,600 L720,605"/>
+        <text class="flow-label green" x="610" y="592">MOVE</text>
+        <path class="flow-edge" marker-end="url(#f-arrow)" d="M830,630 L830,650"/>
+        <path class="flow-edge" marker-end="url(#f-arrow)" d="M830,694 L830,720"/>
+        <path class="flow-edge yes" marker-end="url(#f-arrow-green)" d="M830,796 L830,830"/>
+        <text class="flow-label green" x="838" y="816">ok</text>
+        <path class="flow-edge no" marker-end="url(#f-arrow-red)" d="M900,758 C990,758 1040,850 1040,948 L960,948"/>
+        <text class="flow-label red" x="1000" y="845">conflict</text>
+        <path class="flow-edge" marker-end="url(#f-arrow)" d="M840,976 L840,1000"/>
+        <path class="flow-edge yes" marker-end="url(#f-arrow-green)" d="M720,858 L570,858"/>
+        <text class="flow-label green" x="610" y="850">actions done</text>
+
+        <path class="flow-edge" marker-end="url(#f-arrow)" d="M450,880 L450,910"/>
+        <path class="flow-edge" marker-end="url(#f-arrow)" d="M460,960 L460,980"/>
+        <path class="flow-edge" marker-end="url(#f-arrow)" d="M440,1030 L440,1050"/>
+        <path class="flow-edge" marker-end="url(#f-arrow)" d="M440,1094 L440,1120"/>
+      </svg>
+      <figcaption>
+        A rejection writes an independent audit row and returns 422 without touching the order. A same-state decision applies its actions but does not move; a MOVE decision is guarded by CAS, and a CAS conflict re-reads with a pessimistic lock and decides once more. The lock is released in <code class="inline">finally</code> on every path.
+      </figcaption>
+    </figure>
+
+    <div class="card">
+      <div class="section-head" style="margin-bottom: 10px;">
+        <div class="eyebrow">P1 是什么</div>
+        <h3>Priority 1：最高优先级的运维/财务告警</h3>
+      </div>
+      <p style="color: var(--muted);">
+        P1 不是订单状态，也不是 Java 类型，而是告警等级：需要立即通知值班人员处理的最高优先级事件。代码里通过
+        <code class="inline">AlertSink.raise(code, detail)</code> 发出；默认的
+        <code class="inline">LoggingAlertSink</code> 以 ERROR 级别记录，生产环境应接到 PagerDuty、值班 IM 或工单系统。
+      </p>
+      <p style="color: var(--muted); margin-top: 8px;">
+        常见触发：同一订单出现不同渠道交易号、重复收款、退款数量与金额不一致、退款重试耗尽、对账重试耗尽、强制关单后无法确认支付结果。P1 的处理原则是“人介入”，不是让系统继续静默重试。
+      </p>
+    </div>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <div class="eyebrow">Action dispatch</div>
+      <h2>One handler per action</h2>
+      <p>The FSM returns a set of business actions. A registry maps each
+        <code class="inline">ActionType</code> to exactly one handler, and startup fails if a
+        handler is missing or duplicated. The pipeline never grows another switch statement.</p>
+    </div>
+
+    <figure>
+      <div class="fig-title">Figure 5 — action handler registry</div>
+      <svg viewBox="0 0 1000 460" role="img" aria-label="Flowchart: FSM actions go to the ActionHandlerRegistry, which resolves exactly one handler per ActionType; the handler receives an ActionContext and calls inventory, outbox, order repository, or alert services.">
+        <defs>
+          <marker id="a-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--muted)"/></marker>
+          <marker id="a-arrow-green" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--green)"/></marker>
+          <marker id="a-arrow-red" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--red)"/></marker>
+        </defs>
+
+        <rect class="flow-node" x="330" y="0" width="260" height="40" rx="8"/>
+        <text class="flow-text" x="460" y="18" text-anchor="middle">startup validation</text>
+        <text class="flow-sub" x="460" y="32" text-anchor="middle">every ActionType has exactly one handler</text>
+
+        <rect class="flow-node reject" x="660" y="0" width="260" height="40" rx="8"/>
+        <text class="flow-text" x="790" y="18" text-anchor="middle">missing / duplicate</text>
+        <text class="flow-sub" x="790" y="32" text-anchor="middle">application fails to start</text>
+
+        <rect class="flow-node start" x="40" y="70" width="220" height="60" rx="9"/>
+        <text class="flow-text" x="150" y="96" text-anchor="middle">FSM decision</text>
+        <text class="flow-sub" x="150" y="112" text-anchor="middle">Set&lt;ActionType&gt;</text>
+
+        <rect class="flow-node commit" x="330" y="70" width="260" height="60" rx="9"/>
+        <text class="flow-text" x="460" y="96" text-anchor="middle">ActionHandlerRegistry</text>
+        <text class="flow-sub" x="460" y="112" text-anchor="middle">ActionType -&gt; one handler</text>
+
+        <rect class="flow-node action" x="660" y="70" width="260" height="60" rx="9"/>
+        <text class="flow-text" x="790" y="96" text-anchor="middle">ActionHandler</text>
+        <text class="flow-sub" x="790" y="112" text-anchor="middle">execute(ActionContext)</text>
+
+        <rect class="flow-node" x="330" y="190" width="260" height="60" rx="9"/>
+        <text class="flow-text" x="460" y="216" text-anchor="middle">ActionContext</text>
+        <text class="flow-sub" x="460" y="232" text-anchor="middle">order · event · decision · refund</text>
+
+        <rect class="flow-node" x="660" y="290" width="260" height="60" rx="9"/>
+        <text class="flow-text" x="790" y="316" text-anchor="middle">Action implementation</text>
+        <text class="flow-sub" x="790" y="332" text-anchor="middle">Inventory · Outbox · Order repo · Alert</text>
+
+        <path class="flow-edge" marker-end="url(#a-arrow)" d="M260,100 L330,100"/>
+        <path class="flow-edge" marker-end="url(#a-arrow)" d="M590,100 L660,100"/>
+        <path class="flow-edge green" marker-end="url(#a-arrow-green)" d="M460,40 L460,70"/>
+        <path class="flow-edge no" marker-end="url(#a-arrow-red)" d="M590,20 L660,20"/>
+        <text class="flow-label green" x="468" y="60">ok</text>
+        <text class="flow-label red" x="616" y="14">fail</text>
+
+        <path class="flow-edge" marker-end="url(#a-arrow)" d="M590,220 C630,220 630,130 660,110"/>
+        <path class="flow-edge" marker-end="url(#a-arrow)" d="M790,130 L790,290"/>
+
+        <text class="flow-label" x="40" y="400">The pipeline loops the winning action set and calls registry.execute(action, context).</text>
+        <text class="flow-label" x="40" y="420">Handlers are Spring beans; missing registrations fail fast at startup, never at request time.</text>
+      </svg>
+      <figcaption>
+        The registry is the Open/Closed seam for business actions: add an
+        <code class="inline">ActionType</code> and its handler bean, and the pipeline needs no
+        change. Duplicate or missing handlers abort startup instead of being silently skipped.
+      </figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <div class="eyebrow">Integration boundary</div>
+      <h2>How other teams plug in</h2>
+      <p>Business teams call the HTTP API and see DTOs with normalized error codes. Channel teams
+        compile against a thin SPI jar, ship an adapter jar, and the service discovers it as a
+        Spring bean. Neither team touches the pipeline, the transition table, or the engine.</p>
+    </div>
+
+    <figure>
+      <div class="fig-title">Figure 6 — integration boundaries</div>
+      <svg viewBox="0 0 1000 440" role="img" aria-label="Three boundaries: business consumers reach the service through the HTTP API with JSON DTOs and ApiError codes; a channel team compiles against a channel-spi jar, ships an adapter jar that implements the gateway and webhook interfaces, and it is registered as a bean while calling the vendor gateway; the pipeline, transition table, FSM engine, handler registry, and outbox stay internal and are imported by no external module.">
+        <defs>
+          <marker id="i-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--muted)"/></marker>
+          <marker id="i-arrow-back" markerWidth="8" markerHeight="8" refX="1" refY="4" orient="auto"><path d="M8,0 L0,4 L8,8 z" fill="var(--muted)"/></marker>
+        </defs>
+
+        <rect class="flow-node start" x="40" y="40" width="240" height="64" rx="9"/>
+        <text class="flow-text" x="160" y="66" text-anchor="middle">POS · ops · partners</text>
+        <text class="flow-sub" x="160" y="82" text-anchor="middle">business consumers</text>
+
+        <rect class="flow-node commit" x="360" y="40" width="250" height="64" rx="9"/>
+        <text class="flow-text" x="485" y="66" text-anchor="middle">HTTP API</text>
+        <text class="flow-sub" x="485" y="82" text-anchor="middle">REST · Swagger · signed token</text>
+
+        <rect class="flow-node manual" x="40" y="170" width="240" height="64" rx="9"/>
+        <text class="flow-text" x="160" y="196" text-anchor="middle">Channel team</text>
+        <text class="flow-sub" x="160" y="212" text-anchor="middle">vendor SDK · error codes</text>
+
+        <rect class="flow-node commit" x="360" y="170" width="250" height="64" rx="9"/>
+        <text class="flow-text" x="485" y="196" text-anchor="middle">channel-spi.jar</text>
+        <text class="flow-sub" x="485" y="212" text-anchor="middle">interfaces + normalized types</text>
+
+        <rect class="flow-node action" x="360" y="280" width="250" height="60" rx="9"/>
+        <text class="flow-text" x="485" y="304" text-anchor="middle">channel-x-adapter.jar</text>
+        <text class="flow-sub" x="485" y="320" text-anchor="middle">implements both interfaces</text>
+
+        <rect class="flow-node" x="40" y="280" width="240" height="60" rx="9"/>
+        <text class="flow-text" x="160" y="304" text-anchor="middle">Vendor gateway</text>
+        <text class="flow-sub" x="160" y="320" text-anchor="middle">payment API · callbacks</text>
+
+        <rect class="flow-node" x="700" y="16" width="280" height="328" rx="10" style="stroke-dasharray: 6 4;"/>
+        <text class="flow-text" x="840" y="48" text-anchor="middle">Internal core</text>
+        <text class="flow-sub" x="840" y="64" text-anchor="middle">not a public API</text>
+        <line x1="716" y1="80" x2="964" y2="80" stroke="var(--line-strong)" stroke-width="1"/>
+        <text class="flow-text" x="720" y="108">PaymentPipeline</text>
+        <text class="flow-text" x="720" y="132">OrderTransitionTable</text>
+        <text class="flow-text" x="720" y="156">FsmEngine</text>
+        <text class="flow-text" x="720" y="180">ActionHandlerRegistry</text>
+        <text class="flow-text" x="720" y="204">Outbox · schedulers</text>
+        <text class="flow-sub" x="840" y="250" text-anchor="middle">no external module imports these</text>
+
+        <path class="flow-edge" marker-end="url(#i-arrow)" d="M280,72 L360,72"/>
+        <text class="flow-label" x="320" y="62" text-anchor="middle">HTTPS</text>
+        <path class="flow-edge" marker-end="url(#i-arrow)" d="M610,72 L700,72"/>
+        <text class="flow-label" x="652" y="62" text-anchor="middle">JSON</text>
+
+        <path class="flow-edge" marker-end="url(#i-arrow)" style="stroke-dasharray: 5 4;" d="M280,202 L360,202"/>
+        <text class="flow-label" x="320" y="190" text-anchor="middle">build-time</text>
+        <text class="flow-label" x="320" y="218" text-anchor="middle">dependency</text>
+        <path class="flow-edge" marker-end="url(#i-arrow)" style="stroke-dasharray: 5 4;" d="M485,234 L485,280"/>
+        <text class="flow-label" x="493" y="260">implements</text>
+
+        <path class="flow-edge" marker-end="url(#i-arrow)" d="M610,310 L700,310"/>
+        <text class="flow-label" x="655" y="300" text-anchor="middle">Spring bean</text>
+
+        <path class="flow-edge" marker-start="url(#i-arrow-back)" marker-end="url(#i-arrow)" d="M280,310 L360,310"/>
+        <text class="flow-label" x="320" y="298" text-anchor="middle">vendor API</text>
+        <text class="flow-label" x="320" y="326" text-anchor="middle">callbacks</text>
+
+        <text class="flow-label" x="40" y="400">Business teams see HTTP and error codes; channel teams see the SPI jar and normalized types.</text>
+        <text class="flow-label" x="40" y="418">No team imports the pipeline, the transition table, or the engine.</text>
+      </svg>
+      <figcaption>
+        The <code class="inline">channel-spi</code> module ships only the interfaces and
+        normalized types; a channel team compiles against it and ships an adapter jar that runs as
+        a plugin on the service classpath, not as a second deployable. The engine team keeps
+        routing, retries, locks, and state transitions; a channel team owns only translation
+        between the vendor world and the normalized SPI.
+      </figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <div class="eyebrow">Automatic reconciliation</div>
+      <h2>Orphan refund callbacks</h2>
+      <p>A refund callback that arrives before a local refund exists is stored, flagged with
+        <code class="inline">need_reconcile</code>, and raised as P1. A scheduled worker then
+        queries the gateway; only a confirmed payment and a matching refund create the external
+        refund record and hand the order to finance.</p>
+    </div>
+
+    <figure>
+      <div class="fig-title">Figure 4 — orphan refund reconciliation</div>
+      <svg viewBox="0 0 1200 620" role="img" aria-label="Swimlane: a refund callback in a pre-refund state is stored and flagged; a scheduled reconciliation worker queries payment and refund, records a matching external refund, and moves the order to manual review; finance resolves it.">
+        <defs>
+          <marker id="r-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--muted)"/></marker>
+          <marker id="r-arrow-green" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--green)"/></marker>
+          <marker id="r-arrow-violet" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--violet)"/></marker>
+        </defs>
+
+        <rect class="lane" x="0" y="20" width="1200" height="160" rx="14"/>
+        <rect class="lane" x="0" y="200" width="1200" height="200" rx="14"/>
+        <rect class="lane" x="0" y="420" width="1200" height="140" rx="14"/>
+        <text class="lane-label" x="22" y="44">Webhook path</text>
+        <text class="lane-label" x="22" y="224">Reconciliation worker · scheduled</text>
+        <text class="lane-label" x="22" y="444">Finance</text>
+
+        <rect class="flow-node reject" x="160" y="60" width="220" height="64" rx="9"/>
+        <text class="flow-text" x="270" y="87" text-anchor="middle">Refund callback</text>
+        <text class="flow-sub" x="270" y="103" text-anchor="middle">pre-refund state</text>
+
+        <rect class="flow-node" x="410" y="60" width="220" height="64" rx="9"/>
+        <text class="flow-text" x="520" y="87" text-anchor="middle">Verify + store</text>
+        <text class="flow-sub" x="520" y="103" text-anchor="middle">t_webhook_callback</text>
+
+        <rect class="flow-node reject" x="660" y="60" width="220" height="64" rx="9"/>
+        <text class="flow-text" x="770" y="87" text-anchor="middle">FSM anomaly</text>
+        <text class="flow-sub" x="770" y="103" text-anchor="middle">SET_RECONCILE + P1 + AUDIT</text>
+
+        <rect class="flow-node reject" x="910" y="60" width="220" height="64" rx="9"/>
+        <text class="flow-text" x="1020" y="87" text-anchor="middle">Outcome = ANOMALY</text>
+        <text class="flow-sub" x="1020" y="103" text-anchor="middle">callback retained</text>
+
+        <path class="flow-edge" marker-end="url(#r-arrow)" d="M380,92 L410,92"/>
+        <path class="flow-edge" marker-end="url(#r-arrow)" d="M630,92 L660,92"/>
+        <path class="flow-edge" marker-end="url(#r-arrow)" d="M880,92 L910,92"/>
+
+        <rect class="flow-node action" x="160" y="260" width="190" height="64" rx="9"/>
+        <text class="flow-text" x="255" y="287" text-anchor="middle">Sweep ANOMALY</text>
+        <text class="flow-sub" x="255" y="303" text-anchor="middle">refund callbacks</text>
+
+        <rect class="flow-node action" x="370" y="260" width="190" height="64" rx="9"/>
+        <text class="flow-text" x="465" y="287" text-anchor="middle">queryPayment</text>
+        <text class="flow-sub" x="465" y="303" text-anchor="middle">PAYING -&gt; PAID + match</text>
+
+        <rect class="flow-node action" x="580" y="260" width="190" height="64" rx="9"/>
+        <text class="flow-text" x="675" y="287" text-anchor="middle">queryRefund</text>
+        <text class="flow-sub" x="675" y="303" text-anchor="middle">MATCH + settled &lt;= paid</text>
+
+        <rect class="flow-node action" x="790" y="260" width="190" height="64" rx="9"/>
+        <text class="flow-text" x="885" y="287" text-anchor="middle">Create refund row</text>
+        <text class="flow-sub" x="885" y="303" text-anchor="middle">REFUND_SUCCESS</text>
+
+        <rect class="flow-node commit" x="1000" y="260" width="190" height="64" rx="9"/>
+        <text class="flow-text" x="1095" y="287" text-anchor="middle">RECONCILE_EXTERNAL_REFUND</text>
+        <text class="flow-sub" x="1095" y="303" text-anchor="middle">REF_MANUAL + need_reconcile + P1</text>
+
+        <path class="flow-edge green" marker-end="url(#r-arrow-green)" d="M350,292 L370,292"/>
+        <path class="flow-edge green" marker-end="url(#r-arrow-green)" d="M560,292 L580,292"/>
+        <path class="flow-edge green" marker-end="url(#r-arrow-green)" d="M770,292 L790,292"/>
+        <path class="flow-edge green" marker-end="url(#r-arrow-green)" d="M980,292 L1000,292"/>
+
+        <rect class="flow-node manual" x="300" y="450" width="300" height="64" rx="9"/>
+        <text class="flow-text" x="450" y="477" text-anchor="middle">Finance resolves</text>
+        <text class="flow-sub" x="450" y="493" text-anchor="middle">MANUAL_REFUND_RESOLVED</text>
+
+        <rect class="flow-node start" x="700" y="450" width="300" height="64" rx="9"/>
+        <text class="flow-text" x="850" y="477" text-anchor="middle">FULL_REFUNDED / PARTIAL_REFUNDED</text>
+        <text class="flow-sub" x="850" y="493" text-anchor="middle">terminal for the refund</text>
+
+        <path class="flow-edge violet" marker-end="url(#r-arrow-violet)" d="M600,482 L700,482"/>
+        <path class="flow-edge violet" stroke-dasharray="5 4" marker-end="url(#r-arrow-violet)" d="M1095,324 C1095,390 450,390 450,450"/>
+        <text class="flow-label" x="680" y="388">manual hand-off</text>
+
+        <text class="flow-label red" x="160" y="540">Any failed check: keep the callback ANOMALY, keep need_reconcile, raise P1; do not create a refund.</text>
+      </svg>
+      <figcaption>
+        The webhook path never invents a payment or a refund. The scheduled worker establishes a
+        missing payment fact with <code class="inline">queryPayment</code>, requires a matching
+        <code class="inline">queryRefund</code> result, records the external refund, and hands the
+        order to finance. Any mismatch leaves the callback in the manual reconciliation queue.
+      </figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <div class="eyebrow">Payment lifecycle</div>
+      <h2>Payment states and terminal bridges</h2>
+      <p>Blue is the payment path, amber is a retry or reconciliation edge, red is a late payment that re-enters refunding.</p>
+    </div>
+
+    <figure>
+      <div class="fig-title">Figure 1 — payment transitions</div>
+      <svg viewBox="0 0 860 400" role="img" aria-label="Payment state diagram: PAYING moves to PAID, AMOUNT_MISMATCH, PAY_FAILED, CLOSED, EXPIRED, or FORCE_CLOSED; terminal states can move to ABNORMAL_REFUNDING on a late payment.">
+        <defs>
+          <marker id="arrow-muted" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--muted)"/></marker>
+          <marker id="arrow-green" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--green)"/></marker>
+          <marker id="arrow-red" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--red)"/></marker>
+          <marker id="arrow-amber" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--amber)"/></marker>
+          <marker id="arrow-blue" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--blue)"/></marker>
+        </defs>
+
+        <rect class="node start" x="40" y="150" width="150" height="46" rx="10"/>
+        <text class="node-text" x="115" y="178" text-anchor="middle">PAYING</text>
+
+        <rect class="node payment" x="300" y="35" width="150" height="46" rx="10"/>
+        <text class="node-text" x="375" y="63" text-anchor="middle">PAID</text>
+
+        <rect class="node payment" x="300" y="125" width="150" height="46" rx="10"/>
+        <text class="node-text" x="375" y="153" text-anchor="middle">AMOUNT_MISMATCH</text>
+
+        <rect class="node terminal" x="640" y="35" width="150" height="46" rx="10"/>
+        <text class="node-text" x="715" y="63" text-anchor="middle">FORCE_CLOSED</text>
+
+        <rect class="node terminal" x="640" y="135" width="150" height="46" rx="10"/>
+        <text class="node-text" x="715" y="163" text-anchor="middle">CLOSED</text>
+
+        <rect class="node terminal" x="640" y="235" width="150" height="46" rx="10"/>
+        <text class="node-text" x="715" y="263" text-anchor="middle">EXPIRED</text>
+
+        <rect class="node terminal" x="40" y="285" width="150" height="46" rx="10"/>
+        <text class="node-text" x="115" y="313" text-anchor="middle">PAY_FAILED</text>
+
+        <rect class="node refund" x="640" y="335" width="150" height="46" rx="10"/>
+        <text class="node-text" x="715" y="363" text-anchor="middle">ABNORMAL_REFUNDING</text>
+
+        <path class="edge blue" marker-end="url(#arrow-blue)" d="M190,160 C240,148 265,100 300,68"/>
+        <text class="edge-label" x="220" y="112">PAY_SUCCESS · match</text>
+
+        <path class="edge blue" marker-end="url(#arrow-blue)" d="M190,175 C240,175 265,160 300,150"/>
+        <text class="edge-label" x="205" y="210">PAY_SUCCESS · mismatch</text>
+
+        <path class="edge" marker-end="url(#arrow-muted)" d="M115,196 L115,285"/>
+        <text class="edge-label" x="124" y="244">PAY_FAILED</text>
+
+        <path class="edge blue" marker-end="url(#arrow-blue)" d="M190,155 C360,112 470,72 640,62"/>
+        <text class="edge-label" x="395" y="100">FORCE_CLOSE · manager</text>
+
+        <path class="edge blue" marker-end="url(#arrow-blue)" d="M190,181 C360,196 470,176 640,162"/>
+        <text class="edge-label" x="380" y="225">MANUAL_CANCEL · confirmed unpaid</text>
+
+        <path class="edge blue" marker-end="url(#arrow-blue)" d="M190,195 C360,245 470,252 640,258"/>
+        <text class="edge-label" x="380" y="278">EXPIRE / STATUS_CHECK · unpaid</text>
+
+        <path class="edge retry" marker-end="url(#arrow-amber)" d="M70,285 C55,255 55,225 70,196"/>
+        <text class="edge-label amber" x="8" y="248">RETRY_PAYMENT</text>
+
+        <path class="edge" marker-end="url(#arrow-muted)" d="M190,308 C360,308 470,282 640,266"/>
+        <text class="edge-label" x="410" y="303">EXPIRE · window elapsed</text>
+
+        <path class="edge late" marker-end="url(#arrow-red)" d="M715,181 L715,335"/>
+        <text class="edge-label red" x="724" y="238">late PAY_SUCCESS</text>
+
+        <path class="edge late" marker-end="url(#arrow-red)" d="M760,281 C785,302 785,320 760,335"/>
+        <text class="edge-label red" x="770" y="316">reconcile paid</text>
+
+        <path class="edge retry" marker-end="url(#arrow-amber)" d="M715,35 C735,10 775,10 790,35"/>
+        <text class="edge-label amber" x="795" y="20">reconcile clears</text>
+
+        <path class="edge retry" marker-end="url(#arrow-amber)" d="M715,281 C735,306 775,306 790,281"/>
+        <text class="edge-label amber" x="724" y="322">reconcile clears</text>
+
+        <path class="edge manual" marker-end="url(#arrow-muted)" d="M450,160 C530,210 590,300 640,348"/>
+        <text class="edge-label" x="500" y="285">RESOLVE_MISMATCH · approval</text>
+
+        <text class="edge-label red" x="300" y="22">PAID + FORCE_CLOSE → reject</text>
+      </svg>
+      <figcaption>
+        Payment side. A missing or rejected pair never changes state: <code class="inline">PAID + FORCE_CLOSE</code>
+        is rejected, and <code class="inline">PAID + PAY_FAILED</code> keeps the state and raises P1. A late
+        <code class="inline">PAY_SUCCESS</code> on any terminal-for-payment state enters the abnormal-refund path.
+      </figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <div class="eyebrow">Refund lifecycle</div>
+      <h2>Settlement and manual resolution</h2>
+      <p>Quantity and money are guarded independently. A disagreement reaches an explicit manual state rather than a silent no-op.</p>
+    </div>
+
+    <figure>
+      <div class="fig-title">Figure 2 — refund transitions</div>
+      <svg viewBox="0 0 860 360" role="img" aria-label="Refund state diagram: PAID or PARTIAL_REFUNDED can start REFUNDING; settlement moves to PARTIAL_REFUNDED, FULL_REFUNDED, or REFUND_MANUAL_REQUIRED; manual completion resolves the manual state.">
+        <defs>
+          <marker id="r-arrow-muted" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--muted)"/></marker>
+          <marker id="r-arrow-green" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--green)"/></marker>
+          <marker id="r-arrow-violet" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--violet)"/></marker>
+          <marker id="r-arrow-amber" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--amber)"/></marker>
+        </defs>
+
+        <rect class="node payment" x="40" y="28" width="220" height="46" rx="10"/>
+        <text class="node-text" x="150" y="56" text-anchor="middle">PAID / PARTIAL_REFUNDED</text>
+
+        <rect class="node refund" x="40" y="150" width="150" height="46" rx="10"/>
+        <text class="node-text" x="115" y="178" text-anchor="middle">REFUNDING</text>
+
+        <rect class="node refund" x="40" y="260" width="180" height="46" rx="10"/>
+        <text class="node-text" x="130" y="288" text-anchor="middle">ABNORMAL_REFUNDING</text>
+
+        <rect class="node refund" x="360" y="150" width="170" height="46" rx="10"/>
+        <text class="node-text" x="445" y="178" text-anchor="middle">PARTIAL_REFUNDED</text>
+
+        <rect class="node refund" x="650" y="150" width="150" height="46" rx="10"/>
+        <text class="node-text" x="725" y="178" text-anchor="middle">FULL_REFUNDED</text>
+
+        <rect class="node manual" x="360" y="260" width="200" height="46" rx="10"/>
+        <text class="node-text" x="460" y="288" text-anchor="middle">REFUND_MANUAL_REQUIRED</text>
+
+        <path class="edge accepted" marker-end="url(#r-arrow-green)" d="M150,74 L150,150"/>
+        <text class="edge-label green" x="160" y="112">APPLY_ITEM_REFUND · qty + money guards</text>
+
+        <path class="edge accepted" marker-end="url(#r-arrow-green)" d="M190,173 L360,173"/>
+        <text class="edge-label green" x="235" y="164">settle partial</text>
+
+        <path class="edge accepted" marker-end="url(#r-arrow-green)" d="M190,160 C350,104 510,104 650,150"/>
+        <text class="edge-label green" x="385" y="103">settle full · qty 0</text>
+
+        <path class="edge manual" marker-end="url(#r-arrow-violet)" d="M190,190 C250,238 300,268 360,283"/>
+        <text class="edge-label" x="205" y="244">reject / exhausted / invariant</text>
+
+        <path class="edge accepted" marker-end="url(#r-arrow-green)" d="M220,282 C370,282 520,224 650,180"/>
+        <text class="edge-label green" x="380" y="270">settled = paid</text>
+
+        <path class="edge manual" marker-end="url(#r-arrow-violet)" d="M220,300 C270,300 310,296 360,291"/>
+        <text class="edge-label" x="235" y="316">partial / mismatch / reject</text>
+
+        <path class="edge manual" marker-end="url(#r-arrow-violet)" d="M500,260 C500,222 460,198 420,181"/>
+        <text class="edge-label" x="505" y="230">manual · partial</text>
+
+        <path class="edge manual" marker-end="url(#r-arrow-violet)" d="M520,260 C580,222 620,196 650,181"/>
+        <text class="edge-label" x="535" y="222">manual · full</text>
+
+        <path class="edge retry" marker-end="url(#r-arrow-amber)" d="M40,150 C18,124 18,96 40,74"/>
+        <text class="edge-label amber" x="4" y="120">retryable</text>
+
+        <path class="edge retry" marker-end="url(#r-arrow-amber)" d="M40,260 C18,234 18,206 40,184"/>
+        <text class="edge-label amber" x="4" y="230">retryable</text>
+
+        <path class="edge retry" marker-end="url(#r-arrow-amber)" d="M360,260 C338,234 338,206 360,184"/>
+        <text class="edge-label amber" x="320" y="230">callback records</text>
+      </svg>
+      <figcaption>
+        Refund side. <code class="inline">REFUND_FAILED</code> keeps the state and backs off; a non-retryable
+        rejection or exhausted budget moves to manual handling. Manual completion resolves to
+        <code class="inline">FULL_REFUNDED</code> or <code class="inline">PARTIAL_REFUNDED</code>; an approved
+        write-off keeps the manual state.
+      </figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <div class="eyebrow">Transition matrix</div>
+      <h2>Unified state × event matrix</h2>
+      <p>One row per state, one column per event. <span class="same">=</span> is a same-state decision, <span class="reject">✕</span> is an explicit reject row, and <span class="none">·</span> means no row is registered so the engine returns <code class="inline">REJECT / UNSUPPORTED</code>. A <span class="same">+ P1</span> cell keeps the state and raises an operations alert.</p>
+    </div>
+    <div class="legend">
+      <span class="l-move">target state</span>
+      <span class="l-same">same state / idempotent</span>
+      <span class="l-reject">explicit reject</span>
+      <span class="l-none">undefined → reject</span>
+    </div>
+    <p style="font-family: var(--mono); font-size: 10.5px; color: var(--muted);">Scroll horizontally to see all 15 event columns →</p>
+    <div class="table-wrap">
+      <table class="matrix unified-matrix">
+        <thead>
+          <tr>
+            <th>State</th>
+            <th title="PAY_SUCCESS">PAY_OK</th><th title="PAY_FAILED">PAY_FAIL</th><th title="EXPIRE">EXPIRE</th><th title="MANUAL_CANCEL">CANCEL</th><th title="FORCE_CLOSE">FORCE</th><th title="RETRY_PAYMENT">RETRY</th><th title="RESOLVE_MISMATCH">RESOLVE</th><th title="APPLY_ITEM_REFUND">ITEM_REF</th><th title="REFUND_CALLBACK_SUCCESS">RF_OK</th><th title="REFUND_CALLBACK_FAILED">RF_FAIL</th><th title="REFUND_REJECTED">RF_REJ</th><th title="REFUND_FAILED_EXHAUSTED">RF_EXH</th><th title="MANUAL_REFUND_RESOLVED">MANUAL</th><th title="STATUS_CHECK">STATUS</th><th title="RECONCILE_CONFIRMED_UNPAID">RECON</th>
+            <th title="RECONCILE_EXTERNAL_REFUND">RECON_EXT</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th>PAYING</th>
+            <td><span class="move">PAID</span><span class="same">MISMATCH</span><span class="guard">amount match / mismatch</span></td>
+            <td><span class="move">PAY_FAILED</span></td>
+            <td><span class="move">EXPIRED</span><span class="move">PAID / MISMATCH</span><span class="guard">unpaid / paid observation</span></td>
+            <td><span class="move">CLOSED</span><span class="move">PAID / MISMATCH</span><span class="same">= retry</span><span class="guard">gateway observation</span></td>
+            <td><span class="move">FORCE_CLOSED</span><span class="guard">manager override</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="reject">✕</span></td>
+            <td><span class="same">= + P1</span><span class="guard">orphan refund</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="move">PAID</span><span class="same">MISMATCH</span><span class="move">EXPIRED</span></td>
+            <td><span class="none">·</span></td><td><span class="none">·</span></td>
+          </tr>
+<tr>
+            <th>PAID</th>
+            <td><span class="same">= same TxID</span><span class="same">PAID + P1</span><span class="guard">different TxID</span></td>
+            <td><span class="same">PAID + P1</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="reject">✕</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="move">REFUNDING</span><span class="guard">qty + money guards</span></td>
+            <td><span class="same">= settled</span><span class="same">= + P1</span><span class="guard">unknown refundId</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td><td><span class="move">REF_MANUAL</span><span class="same">+ P1</span></td>
+          </tr>
+<tr>
+            <th>AMOUNT_MISMATCH</th>
+            <td><span class="same">=</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="reject">✕</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="move">ABN_REF</span><span class="guard">approval recorded</span></td>
+            <td><span class="reject">✕</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td><td><span class="none">·</span></td>
+          </tr>
+<tr>
+            <th>PAY_FAILED</th>
+            <td><span class="move">ABN_REF</span></td>
+            <td><span class="same">=</span></td>
+            <td><span class="move">EXPIRED</span><span class="move">EXPIRED + reconcile</span><span class="guard">window / unreachable</span></td>
+            <td><span class="move">CLOSED</span><span class="move">PAID / MISMATCH</span><span class="same">= retry</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="move">PAYING</span><span class="guard">parity row; gateway never emits it</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="reject">✕</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td><td><span class="none">·</span></td>
+          </tr>
+<tr>
+            <th>CLOSED</th>
+            <td><span class="move">ABN_REF</span></td>
+            <td><span class="same">=</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="reject">✕</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td><td><span class="none">·</span></td>
+          </tr>
+<tr>
+            <th>EXPIRED</th>
+            <td><span class="move">ABN_REF</span></td>
+            <td><span class="same">=</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="reject">✕</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="move">ABN_REF</span><span class="same">= retry / exhausted</span></td>
+            <td><span class="same">= clear flag</span><span class="guard">CLOSED observation only</span></td><td><span class="none">·</span></td>
+          </tr>
+<tr>
+            <th>FORCE_CLOSED</th>
+            <td><span class="move">ABN_REF</span></td>
+            <td><span class="same">=</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="reject">✕</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="move">ABN_REF</span><span class="same">= retry / exhausted</span></td>
+            <td><span class="same">= clear flag</span></td><td><span class="none">·</span></td>
+          </tr>
+<tr>
+            <th>ABNORMAL_REFUNDING</th>
+            <td><span class="same">=</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="reject">✕</span></td>
+            <td><span class="move">FULL_REF</span><span class="move">MANUAL</span><span class="guard">settled = paid / otherwise</span></td>
+            <td><span class="same">= retry</span></td>
+            <td><span class="move">MANUAL</span></td>
+            <td><span class="move">MANUAL</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td><td><span class="none">·</span></td>
+          </tr>
+<tr>
+            <th>REFUNDING</th>
+            <td><span class="same">=</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="reject">✕</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="move">REFUNDING</span><span class="guard">another item</span></td>
+            <td><span class="same">= others in flight</span><span class="move">PARTIAL_REF</span><span class="move">FULL_REF</span><span class="move">MANUAL</span></td>
+            <td><span class="same">= retry</span></td>
+            <td><span class="move">MANUAL</span></td>
+            <td><span class="move">MANUAL</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td><td><span class="none">·</span></td>
+          </tr>
+<tr>
+            <th>PARTIAL_REFUNDED</th>
+            <td><span class="same">=</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="reject">✕</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="move">REFUNDING</span></td>
+            <td><span class="same">= settled</span><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td><td><span class="move">REF_MANUAL</span><span class="same">+ P1</span></td>
+          </tr>
+<tr>
+            <th>FULL_REFUNDED</th>
+            <td><span class="same">=</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="reject">✕</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="reject">✕</span></td>
+            <td><span class="same">= settled</span><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td><td><span class="none">·</span></td>
+          </tr>
+<tr>
+            <th>REFUND_MANUAL_REQUIRED</th>
+            <td><span class="same">=</span></td>
+            <td><span class="same">=</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="reject">✕</span></td>
+            <td><span class="same">= record + notify</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="same">= + P1</span></td>
+            <td><span class="move">FULL_REF</span><span class="move">PARTIAL_REF</span><span class="same">= write-off</span></td>
+            <td><span class="none">·</span></td>
+            <td><span class="none">·</span></td><td><span class="none">·</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="callout">
+      <strong>AMOUNT_MISMATCH is intentionally not item-refundable.</strong> Resolve the mismatch
+      with an approval first; the order moves to <code class="inline">ABNORMAL_REFUNDING</code> and
+      refunds the actual paid amount. A refund callback in <code class="inline">PAYING</code>,
+      <code class="inline">AMOUNT_MISMATCH</code>, or another pre-refund state is an anomaly: keep
+      the state, store the callback for replay, audit it, and raise P1.
+      <br><br>
+      中文：金额不一致状态不允许 item 退款；先走 <code class="inline">RESOLVE_MISMATCH</code>
+      转 <code class="inline">ABNORMAL_REFUNDING</code>，按实际支付金额全额退款。退款回调打到
+      <code class="inline">PAYING</code> / <code class="inline">AMOUNT_MISMATCH</code> 等未退款状态时，
+      保持原状态、留存回调、写审计并触发 P1。
+    </div>
+    <div class="callout">
+      <strong>Orphan refunds are reconciled automatically.</strong> A refund callback in a
+      pre-refund state sets <code class="inline">need_reconcile</code> and raises P1. A scheduled
+      reconciliation worker then queries <code class="inline">queryPayment</code> and
+      <code class="inline">queryRefund</code>; when both confirm, it records the external refund
+      and moves the order to <code class="inline">REFUND_MANUAL_REQUIRED</code> for finance.
+    </div>
+    <div class="callout">
+      The table is the authority, but the guards come from <code class="inline">RefundGuards</code>:
+      quantity and money are checked together, and a quantity/money disagreement goes to
+      <code class="inline">REFUND_MANUAL_REQUIRED</code> with a P1 alert — never a silent success.
+    </div>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <div class="eyebrow">Webhook security</div>
+      <h2>What the four headers mean</h2>
+      <p>The signature covers the raw body exactly as received. The server verifies it before parsing JSON or storing anything.</p>
+    </div>
+    <div class="card headers">
+      <div class="header-row">
+        <div class="header-name">X-Signature</div>
+        <div class="header-body">
+          <p>The cryptographic signature over <code class="inline">timestamp + "\\n" + nonce + "\\n" + rawBody</code>. It proves the request came from the gateway and that the body was not modified.</p>
+          <p class="prod"><strong>Production:</strong> the PSP signs with a shared HMAC key (or its RSA private key); the merchant verifies with the configured secret/public key in constant time.</p>
+        </div>
+      </div>
+      <div class="header-row">
+        <div class="header-name">X-Signature-Algorithm</div>
+        <div class="header-body">
+          <p>Names the algorithm, for example <code class="inline">HMAC_SHA256</code> or <code class="inline">RSA2</code>. The server accepts only configured algorithms and never trusts a <code class="inline">sign_type</code> field in the body.</p>
+          <p class="prod"><strong>Production:</strong> a fixed allowlist per provider; algorithm confusion and “none” are rejected before any key lookup.</p>
+        </div>
+      </div>
+      <div class="header-row">
+        <div class="header-name">X-Timestamp</div>
+        <div class="header-body">
+          <p>Epoch seconds for the signed request. The server rejects anything outside ±300 seconds, which bounds the replay window even if a nonce store is unavailable.</p>
+          <p class="prod"><strong>Production:</strong> NTP-synchronized clocks on both sides; the timestamp bound is tighter than the nonce TTL so a stale request cannot pass the timestamp check after its nonce expires.</p>
+        </div>
+      </div>
+      <div class="header-row">
+        <div class="header-name">X-Nonce</div>
+        <div class="header-body">
+          <p>A unique value per request. After the signature passes, the server claims it with <code class="inline">SET NX EX</code> in Redis; a reused nonce is a replay and gets 401.</p>
+          <p class="prod"><strong>Production:</strong> a distributed nonce store with a TTL covering the timestamp window. Signature verification happens first, so an attacker cannot burn a legitimate nonce with a forged request.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="section-head" style="margin-bottom: 14px;">
+        <div class="eyebrow">中文解释 · 生产环境对应</div>
+        <h3>这些英文缩写到底是什么意思</h3>
+      </div>
+      <dl class="glossary">
+        <div>
+          <dt>PSP（支付服务商）</dt>
+          <dd>替商户处理收款的第三方机构，例如微信支付、支付宝、银联、京东支付。生产环境里“支付方”通常就是 PSP。</dd>
+        </div>
+        <div>
+          <dt>HMAC key（共享签名密钥）</dt>
+          <dd>商户和支付方事先约定的一串秘密字符串。双方用同一把密钥对报文计算 HMAC-SHA256，结果一致就说明报文没有被篡改，而且确实来自持有这把密钥的一方。</dd>
+        </div>
+        <div>
+          <dt>RSA 公钥 / 私钥</dt>
+          <dd>非对称签名方式。支付方用私钥签名，商户用支付方提供的公钥验签；商户不需要保存对方的私钥，适合跨公司对接。</dd>
+        </div>
+        <div>
+          <dt>NTP 对时（网络时间协议）</dt>
+          <dd>让服务器时钟和标准时间保持一致。如果两边时间差太大，合法请求会被时间戳窗口误拒；时间窗口失准也会让重放攻击更容易成功。</dd>
+        </div>
+        <div>
+          <dt>nonce（一次性随机数）</dt>
+          <dd>每个请求唯一的一串随机值。服务端把它记录一段时间；同一个 nonce 第二次出现就当作重放，直接拒绝。</dd>
+        </div>
+        <div>
+          <dt>Redis SET NX EX</dt>
+          <dd>Redis 的原子命令：键不存在时才写入，并设置过期时间。用来“抢占” nonce，多个实例同时处理也不会重复接受同一个请求。</dd>
+        </div>
+        <div>
+          <dt>密钥轮换 / X-Key-Id</dt>
+          <dd>定期更换签名密钥；<code class="inline">X-Key-Id</code> 告诉对方这次签名用的是哪一把密钥，换钥期间新旧密钥可以并存，不会中断回调。</dd>
+        </div>
+        <div>
+          <dt>secret manager（密钥管理系统）</dt>
+          <dd>集中保存密钥的服务，例如 Vault、云厂商 KMS。生产环境不要把密钥写进代码、配置文件或镜像。</dd>
+        </div>
+        <div>
+          <dt>TLS / HTTPS</dt>
+          <dd>加密传输通道，防止请求在公网传输时被窃听或篡改。签名解决“内容是否可信”，TLS 解决“传输是否保密”。</dd>
+        </div>
+        <div>
+          <dt>IP allowlist（IP 白名单）</dt>
+          <dd>只允许支付方固定的出口 IP 访问 webhook。它是签名之外的附加防线，不能替代签名校验。</dd>
+        </div>
+      </dl>
+    </div>
+
+    <div class="callout">
+      These headers are for <em>gateway-to-merchant</em> webhooks. POS/ops callers use the signed bearer token instead;
+      internal callers use <code class="inline">X-Internal-Token</code>.
+    </div>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <div class="eyebrow">Live verification</div>
+      <h2>Open it in a browser</h2>
+      <p>The demo profile is running on this machine. Swagger UI can drive the POS, demo, and internal endpoints; the signed webhook path is exercised by the e2e script.</p>
+    </div>
+    <div class="links">
+      <a class="link-card" href="http://localhost:8080/swagger-ui/index.html" target="_blank" rel="noreferrer">
+        <span class="label">Swagger UI · local</span>
+        <span class="url">http://localhost:8080/swagger-ui/index.html</span>
+        <span class="note">Authorize with a POS token, seed inventory, create an order, script a payment, run a status check.</span>
+      </a>
+      <a class="link-card" href="http://10.0.0.95:8080/swagger-ui/index.html" target="_blank" rel="noreferrer">
+        <span class="label">Swagger UI · LAN</span>
+        <span class="url">http://10.0.0.95:8080/swagger-ui/index.html</span>
+        <span class="note">Use this if the browser is on another machine on the same network and port 8080 is allowed.</span>
+      </a>
+      <a class="link-card" href="http://localhost:8080/v3/api-docs" target="_blank" rel="noreferrer">
+        <span class="label">Generated OpenAPI</span>
+        <span class="url">http://localhost:8080/v3/api-docs</span>
+        <span class="note">The live JSON document behind Swagger UI.</span>
+      </a>
+      <div class="link-card">
+        <span class="label">Full signed flow</span>
+        <span class="url">./scripts/e2e.sh</span>
+        <span class="note">Runs the happy path, partial refund, lost callback, late payment, force close, and illegal calls with real HMAC signatures.</span>
+      </div>
+    </div>
+  </section>
+</div>
+</body>
+</html>

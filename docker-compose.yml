@@ -1,5 +1,5 @@
 # Local development dependencies for resilient-payment-fsm.
-# The application itself runs on the host via `./mvnw spring-boot:run`
+# The application itself runs on the host via `./mvnw spring-boot:run -pl payment-service`
 # and connects to these containers through the defaults in application.yml.
 services:
   mysql:
