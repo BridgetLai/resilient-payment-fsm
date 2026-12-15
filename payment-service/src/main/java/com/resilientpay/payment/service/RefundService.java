@@ -16,6 +16,8 @@ import com.resilientpay.payment.persistence.repository.OrderRepository;
 import com.resilientpay.payment.persistence.repository.RefundOrderRepository;
 import com.resilientpay.payment.web.AuthPrincipal;
 import java.time.Clock;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -44,6 +46,7 @@ public class RefundService {
     private final OrderRepository orders;
     private final OrderItemRepository orderItems;
     private final RefundOrderRepository refunds;
+    private final AlertSink alerts;
     private final Clock clock;
 
     public RefundService(
@@ -51,11 +54,13 @@ public class RefundService {
             OrderRepository orders,
             OrderItemRepository orderItems,
             RefundOrderRepository refunds,
+            AlertSink alerts,
             Clock clock) {
         this.pipeline = Objects.requireNonNull(pipeline, "pipeline");
         this.orders = Objects.requireNonNull(orders, "orders");
         this.orderItems = Objects.requireNonNull(orderItems, "orderItems");
         this.refunds = Objects.requireNonNull(refunds, "refunds");
+        this.alerts = Objects.requireNonNull(alerts, "alerts");
         this.clock = Objects.requireNonNull(clock, "clock");
     }
 
@@ -167,8 +172,21 @@ public class RefundService {
      */
     public TransitionResult onRefundCallback(RefundEventPayload payload) {
         Objects.requireNonNull(payload, "payload");
-        orders.findByOrderNo(payload.orderNo())
-                .orElseThrow(() -> new OrderNotFoundException(payload.orderNo()));
+        OrderEntity order =
+                orders.findByOrderNo(payload.orderNo())
+                        .orElseThrow(() -> new OrderNotFoundException(payload.orderNo()));
+        if (payload.merchantId() == null
+                || !payload.merchantId().equals(order.getChannelMerchantId())) {
+            Map<String, Object> detail = new LinkedHashMap<>();
+            detail.put("orderNo", payload.orderNo());
+            detail.put("refundId", payload.refundId());
+            detail.put("callbackMerchantId", payload.merchantId());
+            detail.put("channelMerchantId", order.getChannelMerchantId());
+            alerts.raise(AlertSink.INVARIANT_MERCHANT_MISMATCH, detail);
+            throw new IllegalArgumentException(
+                    "Refund callback merchant does not match the order channel merchant for "
+                            + payload.orderNo());
+        }
         OrderEvent event = classify(payload);
         return dispatch(
                 TriggerCommand.forRefund(

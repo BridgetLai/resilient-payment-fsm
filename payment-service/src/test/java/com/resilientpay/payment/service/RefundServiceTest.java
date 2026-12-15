@@ -226,6 +226,32 @@ class RefundServiceTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void p0_2_refundCallbackMerchantMustMatchTheChannelMerchant() {
+        // Given
+        SeededRefund fixture = refundingOrderWithItemRefund();
+        RefundEventPayload spoofed =
+                new RefundEventPayload(
+                        UUID.randomUUID().toString(),
+                        OrderEvent.REFUND_CALLBACK_SUCCESS,
+                        "TENANT-OTHER",
+                        fixture.order().getOrderNo(),
+                        fixture.refundId(),
+                        new Money(fixture.order().getCurrency(), FIRST_ITEM_AMOUNT_MINOR),
+                        null,
+                        Instant.now());
+
+        // When / Then
+        assertThatThrownBy(() -> refunds.onRefundCallback(spoofed))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("merchant");
+        assertThat(reload(fixture.order()).getStatus()).isEqualTo(OrderState.REFUNDING);
+        RefundOrderEntity unchanged =
+                refundRows.findByRefundId(fixture.refundId()).orElseThrow();
+        assertThat(unchanged.getStatus()).isEqualTo(RefundStatus.IN_FLIGHT);
+        assertThat(alerts.contains(AlertSink.INVARIANT_MERCHANT_MISMATCH)).isTrue();
+    }
+
+    @Test
     void rule13_refundCallbackWhilePayingKeepsStateAndAlerts() {
         // Given
         OrderEntity order = orders.saveAndFlush(newOrder(OrderState.PAYING));

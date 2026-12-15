@@ -17,6 +17,9 @@ public interface AlertSink {
     /** Alert code for a callback that names an order the local system does not know. */
     String UNKNOWN_ORDER = "UNKNOWN_ORDER";
 
+    /** Alert code for a callback whose merchant differs from the order's channel merchant. */
+    String INVARIANT_MERCHANT_MISMATCH = "INVARIANT_MERCHANT_MISMATCH";
+
     /**
      * Raises one alert.
      *
