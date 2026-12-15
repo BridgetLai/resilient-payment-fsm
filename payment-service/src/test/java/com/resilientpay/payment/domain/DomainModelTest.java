@@ -73,7 +73,11 @@ class DomainModelTest {
                 Instant.parse("2026-12-03T10:15:00Z"),
                 null,
                 items,
-                refunds);
+                refunds,
+                "M001",
+                com.resilientpay.payment.domain.order.TerminalType.POS,
+                com.resilientpay.payment.domain.order.OrderLineMode.SKU_LINES,
+                null);
 
         items.add(new OrderItemSnapshot(501L, "SKU-1001", 2, 6400L, 2, 12800L, 1L));
         refunds.add(new RefundSnapshot(

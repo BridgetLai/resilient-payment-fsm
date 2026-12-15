@@ -1,11 +1,14 @@
 package com.resilientpay.payment.web;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.resilientpay.payment.AbstractIntegrationTest;
+import com.resilientpay.payment.config.SecurityProperties;
 import com.resilientpay.payment.domain.order.OrderState;
 import com.resilientpay.payment.domain.refund.RefundStatus;
 import com.resilientpay.payment.persistence.OrderFixtures;
@@ -16,15 +19,23 @@ import com.resilientpay.payment.persistence.repository.OrderRepository;
 import com.resilientpay.payment.persistence.repository.RefundOrderRepository;
 import com.resilientpay.payment.persistence.repository.StoreInventoryRepository;
 import com.resilientpay.payment.redis.RedisKeys;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Base64;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -54,7 +65,13 @@ class PosOrderControllerTest extends AbstractIntegrationTest {
 
     @Autowired StringRedisTemplate redis;
 
+    @Autowired JdbcTemplate jdbc;
+
     @Autowired TokenService tokens;
+
+    @Autowired SecurityProperties securityProperties;
+
+    @Autowired ObjectMapper objectMapper;
 
     private String store;
     private String token;
@@ -381,6 +398,228 @@ class PosOrderControllerTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.code").value("NOT_FOUND"));
     }
 
+    @Test
+    void p0_2_merchantComesFromTheTokenNotTheChannelConfiguration() throws Exception {
+        // Given
+        String orderNo = orderNo();
+        String tenantToken =
+                tokens.issuePos("TENANT-A", store, "T01", Instant.now().plusSeconds(3600));
+
+        // When
+        mockMvc.perform(
+                        post("/api/v1/pos/orders")
+                                .header("Authorization", "Bearer " + tenantToken)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(createBody(orderNo)))
+                .andExpect(status().isCreated());
+
+        // Then
+        assertThat(
+                        jdbc.queryForObject(
+                                "SELECT merchant_id FROM t_order WHERE order_no = ?",
+                                String.class,
+                                orderNo))
+                .isEqualTo("TENANT-A");
+        assertThat(
+                        jdbc.queryForObject(
+                                "SELECT channel_merchant_id FROM t_order WHERE order_no = ?",
+                                String.class,
+                                orderNo))
+                .isEqualTo(MERCHANT_ID);
+    }
+
+    @Test
+    void p0_1_posTokenCannotSpoofWebTerminalType() throws Exception {
+        // Given
+        String orderNo = orderNo();
+
+        // When / Then
+        mockMvc.perform(
+                        post("/api/v1/pos/orders")
+                                .header("Authorization", "Bearer " + token)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        createBody(
+                                                orderNo, store, "T01", "WEB")))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void p0_2_sameBasketUnderDifferentMerchantsIsAllowed() throws Exception {
+        // Given
+        String basketId = "basket-" + UUID.randomUUID().toString().substring(0, 8);
+        String tokenA =
+                tokens.issuePos("TENANT-A", store, "T01", Instant.now().plusSeconds(3600));
+        String tokenB =
+                tokens.issuePos("TENANT-B", store, "T01", Instant.now().plusSeconds(3600));
+
+        // When / Then
+        mockMvc.perform(
+                        post("/api/v1/pos/orders")
+                                .header("Authorization", "Bearer " + tokenA)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(createBodyWithBasket(orderNo(), store, "T01", basketId)))
+                .andExpect(status().isCreated());
+        mockMvc.perform(
+                        post("/api/v1/pos/orders")
+                                .header("Authorization", "Bearer " + tokenB)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(createBodyWithBasket(orderNo(), store, "T01", basketId)))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    void p0_1_webOrderCreatesWithoutRetailContextAndKeepsSkuLines() throws Exception {
+        // Given
+        String orderNo = orderNo();
+        String webToken = tokenWithTerminalType("MERCHANT-W", null, null, "WEB");
+
+        // When / Then
+        mockMvc.perform(
+                        post("/api/v1/pos/orders")
+                                .header("Authorization", "Bearer " + webToken)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        """
+                                        {
+                                          "orderNo": "%s",
+                                          "currency": "CNY",
+                                          "items": [{"sku": "%s", "qty": 1}]
+                                        }
+                                        """
+                                                .formatted(orderNo, SKU)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.orderNo").value(orderNo))
+                .andExpect(jsonPath("$.terminalType").value("WEB"))
+                .andExpect(jsonPath("$.orderLineMode").value("SKU_LINES"));
+
+        assertThat(
+                        jdbc.queryForObject(
+                                "SELECT merchant_id FROM t_order WHERE order_no = ?",
+                                String.class,
+                                orderNo))
+                .isEqualTo("MERCHANT-W");
+        assertThat(
+                        jdbc.queryForObject(
+                                "SELECT store_id FROM t_order WHERE order_no = ?",
+                                String.class,
+                                orderNo))
+                .isNull();
+        assertThat(
+                        jdbc.queryForObject(
+                                """
+                                SELECT COUNT(*)
+                                  FROM t_order_item i
+                                  JOIN t_order o ON i.order_id = o.id
+                                 WHERE o.order_no = ?
+                                """,
+                                Integer.class,
+                                orderNo))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void p0_1_amountOnlyH5OrderCreatesSyntheticAllocationItem() throws Exception {
+        // Given
+        String orderNo = orderNo();
+        String h5Token = tokenWithTerminalType("MERCHANT-H", null, null, "H5");
+
+        // When / Then
+        mockMvc.perform(
+                        post("/api/v1/pos/orders")
+                                .header("Authorization", "Bearer " + h5Token)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        """
+                                        {
+                                          "orderNo": "%s",
+                                          "currency": "CNY",
+                                          "amountMinor": 12345,
+                                          "description": "platform order"
+                                        }
+                                        """
+                                                .formatted(orderNo)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.terminalType").value("H5"))
+                .andExpect(jsonPath("$.orderLineMode").value("AMOUNT_ONLY"))
+                .andExpect(jsonPath("$.amount.amountMinor").value(12345));
+
+        Map<String, Object> item =
+                jdbc.queryForMap(
+                        """
+                        SELECT i.sku, i.qty, i.unit_price_minor
+                          FROM t_order_item i
+                          JOIN t_order o ON i.order_id = o.id
+                         WHERE o.order_no = ?
+                        """,
+                        orderNo);
+        assertThat(item.get("sku")).isEqualTo("__ORDER__");
+        assertThat(((Number) item.get("qty")).intValue()).isEqualTo(1);
+        assertThat(((Number) item.get("unit_price_minor")).longValue()).isEqualTo(12345L);
+    }
+
+    @Test
+    void p0_1_amountOnlyOrderCreatesNoInventoryReservation() throws Exception {
+        // Given
+        String orderNo = orderNo();
+        String h5Token = tokenWithTerminalType("MERCHANT-H", null, null, "H5");
+
+        // When
+        mockMvc.perform(
+                        post("/api/v1/pos/orders")
+                                .header("Authorization", "Bearer " + h5Token)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        """
+                                        {
+                                          "orderNo": "%s",
+                                          "currency": "CNY",
+                                          "amountMinor": 12345
+                                        }
+                                        """
+                                                .formatted(orderNo)))
+                .andExpect(status().isCreated());
+
+        // Then
+        Long orderId =
+                jdbc.queryForObject(
+                        "SELECT id FROM t_order WHERE order_no = ?", Long.class, orderNo);
+        assertThat(
+                        jdbc.queryForObject(
+                                "SELECT COUNT(*) FROM t_inventory_reservation WHERE order_id = ?",
+                                Integer.class,
+                                orderId))
+                .isZero();
+    }
+
+    @Test
+    void p0_2_posOrderDefaultsToPosTerminalTypeAndSkuLines() throws Exception {
+        // Given
+        String orderNo = orderNo();
+
+        // When
+        mockMvc.perform(
+                        post("/api/v1/pos/orders")
+                                .header("Authorization", "Bearer " + token)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(createBody(orderNo)))
+                .andExpect(status().isCreated());
+
+        // Then
+        assertThat(
+                        jdbc.queryForObject(
+                                "SELECT terminal_type FROM t_order WHERE order_no = ?",
+                                String.class,
+                                orderNo))
+                .isEqualTo("POS");
+        assertThat(
+                        jdbc.queryForObject(
+                                "SELECT order_line_mode FROM t_order WHERE order_no = ?",
+                                String.class,
+                                orderNo))
+                .isEqualTo("SKU_LINES");
+    }
+
     private OrderEntity seedOrder(OrderState state, Long paidAmountMinor) {
         OrderEntity order = OrderFixtures.newPayingOrder(orderNo());
         order.setStoreId(store);
@@ -431,8 +670,64 @@ class PosOrderControllerTest extends AbstractIntegrationTest {
                 .formatted(orderNo, storeId, terminalId, orderNo, SKU);
     }
 
+    private String createBody(
+            String orderNo, String storeId, String terminalId, String terminalType) {
+        return """
+               {
+                 "orderNo": "%s",
+                 "storeId": "%s",
+                 "terminalId": "%s",
+                 "basketId": "basket-%s",
+                 "currency": "CNY",
+                 "terminalType": "%s",
+                 "items": [{"sku": "%s", "qty": 2}]
+               }
+               """
+                .formatted(orderNo, storeId, terminalId, orderNo, terminalType, SKU);
+    }
+
+    private String createBodyWithBasket(
+            String orderNo, String storeId, String terminalId, String basketId) {
+        return """
+               {
+                 "orderNo": "%s",
+                 "storeId": "%s",
+                 "terminalId": "%s",
+                 "basketId": "%s",
+                 "currency": "CNY",
+                 "items": [{"sku": "%s", "qty": 2}]
+               }
+               """
+                .formatted(orderNo, storeId, terminalId, basketId, SKU);
+    }
+
     private String opsToken() {
         return tokens.issueOps(MERCHANT_ID, Instant.now().plusSeconds(3600));
+    }
+
+    private String tokenWithTerminalType(
+            String merchantId, String storeId, String terminalId, String terminalType)
+            throws Exception {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("type", "pos");
+        payload.put("merchantId", merchantId);
+        payload.put("storeId", storeId);
+        payload.put("terminalId", terminalId);
+        payload.put("terminalType", terminalType);
+        payload.put("scopes", List.copyOf(TokenService.POS_SCOPES));
+        payload.put("exp", Instant.now().plusSeconds(3600).getEpochSecond());
+
+        String json = objectMapper.writeValueAsString(payload);
+        Base64.Encoder encoder = Base64.getUrlEncoder().withoutPadding();
+        String encoded = encoder.encodeToString(json.getBytes(StandardCharsets.UTF_8));
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(
+                new SecretKeySpec(
+                        securityProperties.getTokenSecret().getBytes(StandardCharsets.UTF_8),
+                        "HmacSHA256"));
+        String signature =
+                encoder.encodeToString(mac.doFinal(encoded.getBytes(StandardCharsets.UTF_8)));
+        return encoded + "." + signature;
     }
 
     private static String orderNo() {

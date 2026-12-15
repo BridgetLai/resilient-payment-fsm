@@ -17,6 +17,9 @@ public interface OrderRepository extends JpaRepository<OrderEntity, Long> {
 
     List<OrderEntity> findByBasketId(String basketId);
 
+    List<OrderEntity> findByMerchantIdAndStoreIdAndBasketId(
+            String merchantId, String storeId, String basketId);
+
     /**
      * Finds baskets that have more than one paid order.
      *
@@ -28,14 +31,15 @@ public interface OrderRepository extends JpaRepository<OrderEntity, Long> {
     @Query(
             value =
                     """
-                    SELECT basket_id
+                    SELECT merchant_id, store_id, basket_id
                       FROM t_order
                      WHERE status = 'PAID'
-                     GROUP BY basket_id
+                       AND basket_id IS NOT NULL
+                     GROUP BY merchant_id, store_id, basket_id
                     HAVING COUNT(*) > 1
                     """,
             nativeQuery = true)
-    List<String> findBasketsWithMultiplePaidOrders();
+    List<Object[]> findBasketsWithMultiplePaidOrders();
 
     List<OrderEntity> findByStatusAndPaymentTimeoutAtLessThanEqual(
             OrderState status, Instant paymentTimeoutAt);
@@ -80,11 +84,13 @@ public interface OrderRepository extends JpaRepository<OrderEntity, Long> {
     }
 
     /**
-     * Records the gateway channel transaction id only while the order has none.
+     * Records the gateway channel transaction id only while the order is still {@code PAYING} and
+     * has none.
      *
      * <p>Order submission is idempotent at the gateway, so concurrent duplicate creates may each
      * obtain the same code. This conditional write makes the first writer win without an
-     * optimistic-lock failure; the loser re-reads the committed value.
+     * optimistic-lock failure; the loser re-reads the committed value. The status predicate stops a
+     * cancel or force close that committed during the gateway call from receiving a payment code.
      *
      * @param id order identifier
      * @param channelTxId gateway channel transaction id to record
@@ -98,6 +104,7 @@ public interface OrderRepository extends JpaRepository<OrderEntity, Long> {
                        SET channel_tx_id = :channelTxId,
                            version = version + 1
                      WHERE id = :id
+                       AND status = 'PAYING'
                        AND channel_tx_id IS NULL
                     """,
             nativeQuery = true)

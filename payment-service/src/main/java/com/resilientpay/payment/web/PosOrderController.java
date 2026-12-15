@@ -1,6 +1,7 @@
 package com.resilientpay.payment.web;
 
 import com.resilientpay.payment.domain.order.OrderSnapshot;
+import com.resilientpay.payment.domain.order.TerminalType;
 import com.resilientpay.payment.domain.refund.RefundSnapshot;
 import com.resilientpay.payment.domain.refund.RefundStatus;
 import com.resilientpay.payment.service.ForbiddenException;
@@ -24,6 +25,7 @@ import com.resilientpay.payment.web.dto.PosDtos.RefundRequest;
 import com.resilientpay.payment.web.dto.PosDtos.RefundResponse;
 import com.resilientpay.payment.web.dto.PosDtos.ResolveMismatchRequest;
 import jakarta.validation.Valid;
+import java.util.List;
 import java.util.Objects;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -71,17 +73,32 @@ public class PosOrderController {
         principal.requireScope(SCOPE_CREATE);
         principal.requireStore(body.storeId());
         principal.requireTerminal(body.terminalId());
+        TerminalType credentialType = principal.terminalType();
+        TerminalType requestedType = body.terminalType();
+        if (credentialType != null
+                && requestedType != null
+                && credentialType != requestedType) {
+            throw new ForbiddenException("Terminal type does not match the credential");
+        }
+        TerminalType effectiveType = credentialType != null ? credentialType : requestedType;
         OrderCreationResult result =
                 orders.createWithDetails(
                         new OrderCommand(
                                 body.orderNo(),
+                                principal.merchantId(),
                                 body.storeId(),
                                 body.terminalId(),
                                 body.basketId(),
                                 body.currency(),
-                                body.items().stream()
-                                        .map(item -> new ItemCommand(item.sku(), item.qty()))
-                                        .toList(),
+                                effectiveType,
+                                body.orderLineMode(),
+                                body.amountMinor(),
+                                body.description(),
+                                body.items() == null
+                                        ? List.of()
+                                        : body.items().stream()
+                                                .map(item -> new ItemCommand(item.sku(), item.qty()))
+                                                .toList(),
                                 actor(principal),
                                 body.channel()));
         OrderSnapshot order = result.order();
@@ -98,7 +115,9 @@ public class PosOrderController {
                                 money(order.currency(), order.orderAmountMinor()),
                                 payment,
                                 order.version(),
-                                result.duplicate()));
+                                result.duplicate(),
+                                order.terminalType(),
+                                order.orderLineMode()));
     }
 
     @PostMapping("/{orderNo}/cancel")

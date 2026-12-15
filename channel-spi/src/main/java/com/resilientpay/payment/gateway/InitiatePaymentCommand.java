@@ -1,5 +1,7 @@
 package com.resilientpay.payment.gateway;
 
+import java.util.List;
+
 /**
  * Request to submit a merchant order for payment.
  *
@@ -9,8 +11,10 @@ package com.resilientpay.payment.gateway;
  * @param orderNo merchant order number, also the gateway idempotency key
  * @param amountMinor amount to collect in minor currency units
  * @param currency ISO 4217 currency code
+ * @param lineItems optional SKU line items; empty for amount-only orders
  */
-public record InitiatePaymentCommand(String orderNo, long amountMinor, String currency) {
+public record InitiatePaymentCommand(
+        String orderNo, long amountMinor, String currency, List<GatewayLineItem> lineItems) {
 
     public InitiatePaymentCommand {
         if (orderNo == null || orderNo.isBlank()) {
@@ -22,5 +26,17 @@ public record InitiatePaymentCommand(String orderNo, long amountMinor, String cu
         if (currency == null || currency.isBlank()) {
             throw new IllegalArgumentException("currency must not be blank");
         }
+        lineItems = lineItems == null ? List.of() : List.copyOf(lineItems);
+    }
+
+    /**
+     * Creates a command without line items.
+     *
+     * @param orderNo merchant order number
+     * @param amountMinor amount in minor currency units
+     * @param currency ISO 4217 currency code
+     */
+    public InitiatePaymentCommand(String orderNo, long amountMinor, String currency) {
+        this(orderNo, amountMinor, currency, List.of());
     }
 }

@@ -1,6 +1,8 @@
 package com.resilientpay.payment.persistence.entity;
 
+import com.resilientpay.payment.domain.order.OrderLineMode;
 import com.resilientpay.payment.domain.order.OrderState;
+import com.resilientpay.payment.domain.order.TerminalType;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -38,20 +40,34 @@ public class OrderEntity {
     @Column(name = "merchant_id", nullable = false, length = 64)
     private String merchantId;
 
+    @Column(name = "channel_merchant_id", nullable = false, length = 64)
+    private String channelMerchantId;
+
     @Column(name = "channel", nullable = false, length = 32)
     private String channel = "default";
 
-    @Column(name = "store_id", nullable = false, length = 64)
+    @Column(name = "store_id", length = 64)
     private String storeId;
 
-    @Column(name = "terminal_id", nullable = false, length = 64)
+    @Column(name = "terminal_id", length = 64)
     private String terminalId;
 
-    @Column(name = "basket_id", nullable = false, length = 64)
+    @Column(name = "basket_id", length = 64)
     private String basketId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "terminal_type", nullable = false, length = 16)
+    private TerminalType terminalType = TerminalType.POS;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "order_line_mode", nullable = false, length = 16)
+    private OrderLineMode orderLineMode = OrderLineMode.SKU_LINES;
 
     @Column(name = "currency", nullable = false, length = 3)
     private String currency;
+
+    @Column(name = "description", length = 255)
+    private String description;
 
     @Column(name = "order_amount_minor", nullable = false)
     private long orderAmountMinor;
@@ -112,6 +128,38 @@ public class OrderEntity {
 
     public String getMerchantId() {
         return merchantId;
+    }
+
+    public String getChannelMerchantId() {
+        return channelMerchantId;
+    }
+
+    public void setChannelMerchantId(String channelMerchantId) {
+        this.channelMerchantId = channelMerchantId;
+    }
+
+    public TerminalType getTerminalType() {
+        return terminalType;
+    }
+
+    public void setTerminalType(TerminalType terminalType) {
+        this.terminalType = terminalType;
+    }
+
+    public OrderLineMode getOrderLineMode() {
+        return orderLineMode;
+    }
+
+    public void setOrderLineMode(OrderLineMode orderLineMode) {
+        this.orderLineMode = orderLineMode;
+    }
+
+    public String getDescription() {
+        return description;
+    }
+
+    public void setDescription(String description) {
+        this.description = description;
     }
 
     public String getChannel() {

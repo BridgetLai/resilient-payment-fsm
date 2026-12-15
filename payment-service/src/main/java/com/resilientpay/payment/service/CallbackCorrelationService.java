@@ -39,7 +39,7 @@ public class CallbackCorrelationService {
         if (order == null) {
             return CorrelationResult.UNKNOWN_ORDER;
         }
-        if (channelTxId == null || !Objects.equals(merchantId, order.getMerchantId())) {
+        if (channelTxId == null || !Objects.equals(merchantId, order.getChannelMerchantId())) {
             return CorrelationResult.MISMATCH;
         }
         if (order.getChannelTxId() != null && !order.getChannelTxId().equals(channelTxId)) {

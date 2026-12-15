@@ -53,7 +53,11 @@ public class OrderMapper {
                 entity.getPaymentTimeoutAt(),
                 entity.getPayFailedAt(),
                 items,
-                refunds);
+                refunds,
+                entity.getChannelMerchantId(),
+                entity.getTerminalType(),
+                entity.getOrderLineMode(),
+                entity.getDescription());
     }
 
     private static OrderItemSnapshot toItemSnapshot(OrderItemEntity item) {

@@ -48,4 +48,56 @@ class SchemaMigrationTest extends AbstractIntegrationTest {
                         + "AND index_name = 'uk_audit_outbox_event_id' AND non_unique = 0",
                 Integer.class)).isEqualTo(1);
     }
+
+    @Test
+    void p0_2_schemaContainsTenantAndTerminalContext() {
+        // Given / When
+        String channelMerchant = nullable("t_order", "channel_merchant_id");
+        String terminalType = nullable("t_order", "terminal_type");
+        String orderLineMode = nullable("t_order", "order_line_mode");
+        String description = nullable("t_order", "description");
+
+        // Then
+        assertThat(channelMerchant).isEqualTo("NO");
+        assertThat(terminalType).isEqualTo("NO");
+        assertThat(orderLineMode).isEqualTo("NO");
+        assertThat(description).isEqualTo("YES");
+        assertThat(nullable("t_order", "store_id")).isEqualTo("YES");
+        assertThat(nullable("t_order", "terminal_id")).isEqualTo("YES");
+        assertThat(nullable("t_order", "basket_id")).isEqualTo("YES");
+        assertThat(indexExists("t_order", "uk_order_no")).isTrue();
+        assertThat(indexExists("t_order", "uk_active_basket")).isTrue();
+    }
+
+    private String nullable(String table, String column) {
+        var values =
+                jdbc.queryForList(
+                        """
+                        SELECT is_nullable
+                          FROM information_schema.columns
+                         WHERE table_schema = DATABASE()
+                           AND table_name = ?
+                           AND column_name = ?
+                        """,
+                        String.class,
+                        table,
+                        column);
+        return values.isEmpty() ? null : values.get(0);
+    }
+
+    private boolean indexExists(String table, String index) {
+        Integer count =
+                jdbc.queryForObject(
+                        """
+                        SELECT COUNT(*)
+                          FROM information_schema.statistics
+                         WHERE table_schema = DATABASE()
+                           AND table_name = ?
+                           AND index_name = ?
+                        """,
+                        Integer.class,
+                        table,
+                        index);
+        return count != null && count > 0;
+    }
 }

@@ -7,6 +7,8 @@ import com.resilientpay.payment.AbstractIntegrationTest;
 import com.resilientpay.payment.domain.context.PaymentEventPayload;
 import com.resilientpay.payment.domain.money.Money;
 import com.resilientpay.payment.domain.order.OrderEvent;
+import com.resilientpay.payment.domain.order.OrderLineMode;
+import com.resilientpay.payment.domain.order.TerminalType;
 import com.resilientpay.payment.domain.order.OrderState;
 import com.resilientpay.payment.gateway.FakePaymentGateway;
 import com.resilientpay.payment.gateway.GatewayMode;
@@ -321,5 +323,44 @@ class OrderServiceTest extends AbstractIntegrationTest {
         pool.setPosHoldQty(0);
         pool.setSafetyStock(0);
         storeInventory.saveAndFlush(pool);
+    }
+
+    @Test
+    void p0_1_skuOrderSendsLineItemsToGateway() {
+        // Given / When
+        orders.create(command(orderNo));
+
+        // Then
+        var command = gateway.lastInitiationCommand();
+        assertThat(command.lineItems()).hasSize(1);
+        assertThat(command.lineItems().get(0).sku()).isEqualTo("SKU-1");
+        assertThat(command.lineItems().get(0).qty()).isEqualTo(1);
+    }
+
+    @Test
+    void p0_1_amountOnlyOrderSendsNoLineItemsToGateway() {
+        // Given
+        OrderCommand command =
+                new OrderCommand(
+                        orderNo,
+                        "MERCHANT-H",
+                        null,
+                        null,
+                        null,
+                        "CNY",
+                        TerminalType.H5,
+                        OrderLineMode.AMOUNT_ONLY,
+                        500L,
+                        null,
+                        List.of(),
+                        "cashier-1",
+                        "default");
+
+        // When
+        var order = orders.create(command);
+
+        // Then
+        assertThat(order.orderLineMode()).isEqualTo(OrderLineMode.AMOUNT_ONLY);
+        assertThat(gateway.lastInitiationCommand().lineItems()).isEmpty();
     }
 }

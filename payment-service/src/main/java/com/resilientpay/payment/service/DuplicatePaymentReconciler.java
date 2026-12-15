@@ -30,9 +30,11 @@ public class DuplicatePaymentReconciler {
 
     /** Raises one alert for every basket with more than one paid order. */
     public void scan() {
-        for (String basketId : orders.findBasketsWithMultiplePaidOrders()) {
+        for (Object[] row : orders.findBasketsWithMultiplePaidOrders()) {
             Map<String, Object> detail = new LinkedHashMap<>();
-            detail.put("basketId", basketId);
+            detail.put("merchantId", row[0]);
+            detail.put("storeId", row[1]);
+            detail.put("basketId", row[2]);
             alerts.raise(DUPLICATE_PAYMENT_BASKET, detail);
         }
     }

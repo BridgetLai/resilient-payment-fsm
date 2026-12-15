@@ -301,7 +301,7 @@ public class PaymentPipeline {
                 && claimed.currency() != null
                 && claimed.currency().equals(order.currency())
                 && claimed.merchantId() != null
-                && claimed.merchantId().equals(order.merchantId())
+                && claimed.merchantId().equals(order.channelMerchantId())
                 && claimed.orderNo() != null
                 && claimed.orderNo().equals(order.orderNo())
                 && claimed.channelTxId() != null

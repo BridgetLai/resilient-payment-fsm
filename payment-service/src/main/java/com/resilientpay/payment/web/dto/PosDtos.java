@@ -2,8 +2,10 @@ package com.resilientpay.payment.web.dto;
 
 import com.resilientpay.payment.domain.context.ManualResolutionOutcome;
 import com.resilientpay.payment.domain.order.OrderItemSnapshot;
+import com.resilientpay.payment.domain.order.OrderLineMode;
 import com.resilientpay.payment.domain.order.OrderSnapshot;
 import com.resilientpay.payment.domain.order.OrderState;
+import com.resilientpay.payment.domain.order.TerminalType;
 import com.resilientpay.payment.domain.refund.RefundSnapshot;
 import com.resilientpay.payment.domain.refund.RefundStatus;
 import jakarta.validation.Valid;
@@ -33,12 +35,16 @@ public final class PosDtos {
     /** Create-order request. */
     public record CreateOrderRequest(
             @NotBlank @Pattern(regexp = "[A-Za-z0-9_-]{1,64}") String orderNo,
-            @NotBlank @Size(max = 32) String storeId,
-            @NotBlank @Size(max = 32) String terminalId,
-            @NotBlank @Size(max = 64) String basketId,
+            @Size(max = 64) String storeId,
+            @Size(max = 64) String terminalId,
+            @Size(max = 64) String basketId,
             @NotBlank @Pattern(regexp = "CNY") String currency,
             @Size(max = 32) String channel,
-            @NotEmpty @Size(max = 100) List<@Valid OrderItemRequest> items) {}
+            TerminalType terminalType,
+            OrderLineMode orderLineMode,
+            @Min(1) Long amountMinor,
+            @Size(max = 255) String description,
+            @Size(max = 100) List<@Valid OrderItemRequest> items) {}
 
     /** Payment code details returned only while the order is still paying. */
     public record PaymentInfo(String channelTxId, String qrCode, Instant expiresAt) {}
@@ -50,7 +56,9 @@ public final class PosDtos {
             MoneyDto amount,
             PaymentInfo payment,
             long version,
-            boolean duplicate) {}
+            boolean duplicate,
+            TerminalType terminalType,
+            OrderLineMode orderLineMode) {}
 
     /** One item view with its remaining refundable balance. */
     public record OrderItemView(
@@ -74,7 +82,9 @@ public final class PosDtos {
             long version,
             List<OrderItemView> items,
             List<RefundView> refunds,
-            Instant updatedAt) {
+            Instant updatedAt,
+            TerminalType terminalType,
+            OrderLineMode orderLineMode) {
 
         /** Projects an order snapshot into the HTTP response shape. */
         public static OrderResponse from(OrderSnapshot order) {
@@ -98,7 +108,9 @@ public final class PosDtos {
                     order.version(),
                     items,
                     refundViews,
-                    null);
+                    null,
+                    order.terminalType(),
+                    order.orderLineMode());
         }
 
         private static OrderItemView itemView(OrderSnapshot order, OrderItemSnapshot item) {

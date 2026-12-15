@@ -203,6 +203,7 @@ class InventoryServiceTest extends AbstractIntegrationTest {
             OrderEntity entity = new OrderEntity();
             entity.setOrderNo(orderNo);
             entity.setMerchantId("M001");
+            entity.setChannelMerchantId("M001");
             entity.setStoreId(storeId);
             entity.setTerminalId("T01");
             entity.setBasketId("basket-" + orderNo);
@@ -233,7 +234,11 @@ class InventoryServiceTest extends AbstractIntegrationTest {
                     PAYMENT_TIMEOUT,
                     null,
                     List.of(),
-                    List.of());
+                    List.of(),
+                    "M001",
+                    com.resilientpay.payment.domain.order.TerminalType.POS,
+                    com.resilientpay.payment.domain.order.OrderLineMode.SKU_LINES,
+                    null);
         }
 
         List<OrderItemSnapshot> items(String sku, int qty) {

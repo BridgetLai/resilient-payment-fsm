@@ -78,7 +78,8 @@ public class AuthInterceptor implements HandlerInterceptor {
                             principal.storeId(),
                             principal.terminalId(),
                             principal.scopes(),
-                            true);
+                            true,
+                            principal.terminalType());
         }
 
         request.setAttribute(PRINCIPAL_ATTRIBUTE, principal);

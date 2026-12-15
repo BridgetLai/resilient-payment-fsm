@@ -47,7 +47,36 @@ security:
   internal-token: ${INTERNAL_TOKEN:}
 
 inventory:
+  mode: ${INVENTORY_MODE:local}
   conflict-policy: ${INVENTORY_CONFLICT_POLICY:PHYSICAL_PRIORITY}
+
+orders:
+  default-terminal-type: POS
+  terminal-policies:
+    POS:
+      allowed-line-modes: [SKU_LINES]
+      inventory-mode: LOCAL
+      require-store: true
+      require-terminal: true
+      require-basket: true
+    WEB:
+      allowed-line-modes: [SKU_LINES, AMOUNT_ONLY]
+      inventory-mode: NONE
+      require-store: false
+      require-terminal: false
+      require-basket: false
+    H5:
+      allowed-line-modes: [SKU_LINES, AMOUNT_ONLY]
+      inventory-mode: NONE
+      require-store: false
+      require-terminal: false
+      require-basket: false
+    API:
+      allowed-line-modes: [SKU_LINES, AMOUNT_ONLY]
+      inventory-mode: NONE
+      require-store: false
+      require-terminal: false
+      require-basket: false
 
 payment-timeout: ${PAYMENT_TIMEOUT:300s}
 pay-failed-grace: ${PAY_FAILED_GRACE:60s}

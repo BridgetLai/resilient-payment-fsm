@@ -209,4 +209,18 @@ class GatewayTest {
         assertThatThrownBy(() -> new RefundCommand(ORDER, REFUND_ID, 100L, " "))
                 .isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    void p0_1_initiationCommandCarriesOptionalLineItems() throws Exception {
+        // Given / When
+        var components =
+                java.util.Arrays.stream(InitiatePaymentCommand.class.getRecordComponents())
+                        .map(java.lang.reflect.RecordComponent::getName)
+                        .toList();
+
+        // Then
+        assertThat(components).contains("lineItems");
+        assertThat(Class.forName("com.resilientpay.payment.gateway.GatewayLineItem"))
+                .isNotNull();
+    }
 }

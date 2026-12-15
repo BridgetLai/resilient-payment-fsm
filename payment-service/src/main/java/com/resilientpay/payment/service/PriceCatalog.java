@@ -33,7 +33,7 @@ public class PriceCatalog {
      */
     public long unitPriceMinor(String storeId, String sku) {
         Objects.requireNonNull(sku, "sku");
-        Long storePrice = prices.get(storeId + ":" + sku);
+        Long storePrice = storeId == null || storeId.isBlank() ? null : prices.get(storeId + ":" + sku);
         Long price = storePrice != null ? storePrice : prices.get(sku);
         long resolved = price != null ? price : defaultUnitPriceMinor;
         if (resolved <= 0) {

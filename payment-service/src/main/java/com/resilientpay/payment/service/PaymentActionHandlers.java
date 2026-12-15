@@ -9,9 +9,9 @@ import org.springframework.stereotype.Component;
 @Component
 final class ReleaseInventoryHandler implements ActionHandler {
 
-    private final InventoryService inventory;
+    private final InventoryPort inventory;
 
-    ReleaseInventoryHandler(InventoryService inventory) {
+    ReleaseInventoryHandler(InventoryPort inventory) {
         this.inventory = Objects.requireNonNull(inventory, "inventory");
     }
 
@@ -31,9 +31,9 @@ final class ReleaseInventoryHandler implements ActionHandler {
 @Component
 final class ConsumeInventoryHandler implements ActionHandler {
 
-    private final InventoryService inventory;
+    private final InventoryPort inventory;
 
-    ConsumeInventoryHandler(InventoryService inventory) {
+    ConsumeInventoryHandler(InventoryPort inventory) {
         this.inventory = Objects.requireNonNull(inventory, "inventory");
     }
 

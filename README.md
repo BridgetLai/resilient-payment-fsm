@@ -49,6 +49,15 @@ transactional outboxes, reconciliation schedulers, audit relay, and the POS/webh
 APIs are implemented. The demo profile exposes deterministic simulation endpoints for end-to-end
 runs.
 
+## Client terminals and order lines
+
+Orders can be created by a POS, web, H5, or API client. The terminal policy is server-side
+configuration (`orders.terminal-policies`): POS requires a store, terminal, basket, and SKU lines;
+web/H5/API may omit the retail context and may send either SKU lines or an amount-only request.
+Amount-only orders create one synthetic allocation item so the existing refund invariants still
+apply. Inventory is optional (`inventory.mode=local|none`), so a deployment without local stock can
+run the payment core without inventory tables.
+
 ## Multi-channel gateway routing
 
 `PaymentGatewayClient` is the core port. Every channel implements `PaymentGatewayAdapter` and keeps

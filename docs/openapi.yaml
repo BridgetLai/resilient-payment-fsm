@@ -610,20 +610,23 @@ components:
     CreateOrderRequest:
       type: object
       additionalProperties: false
-      required: [orderNo, storeId, terminalId, basketId, currency, items]
+      required: [orderNo, currency]
       properties:
         orderNo:
           type: string
           pattern: '^[A-Za-z0-9_-]{1,64}$'
         storeId:
           type: string
-          maxLength: 32
+          maxLength: 64
+          description: Required by the POS terminal policy.
         terminalId:
           type: string
-          maxLength: 32
+          maxLength: 64
+          description: Required by the POS terminal policy.
         basketId:
           type: string
           maxLength: 64
+          description: Required by the POS terminal policy.
         currency:
           type: string
           enum: [CNY]
@@ -631,10 +634,26 @@ components:
           type: string
           maxLength: 32
           description: Optional gateway channel; defaults to the configured default channel.
+        terminalType:
+          type: string
+          enum: [POS, WEB, H5, API]
+          description: Optional; defaults to POS. Must not conflict with the credential.
+        orderLineMode:
+          type: string
+          enum: [SKU_LINES, AMOUNT_ONLY]
+          description: Optional; inferred from items or amountMinor when omitted.
+        amountMinor:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Amount-only order amount. Mutually exclusive with items.
+        description:
+          type: string
+          maxLength: 255
         items:
           type: array
-          minItems: 1
           maxItems: 100
+          description: SKU lines. Required for POS and SKU_LINES; mutually exclusive with amountMinor.
           items:
             $ref: '#/components/schemas/OrderItemRequest'
 
@@ -669,6 +688,12 @@ components:
           format: int64
         duplicate:
           type: boolean
+        terminalType:
+          type: string
+          enum: [POS, WEB, H5, API]
+        orderLineMode:
+          type: string
+          enum: [SKU_LINES, AMOUNT_ONLY]
 
     OrderStatus:
       type: string
@@ -721,7 +746,7 @@ components:
     OrderResponse:
       type: object
       additionalProperties: false
-      required: [orderNo, storeId, terminalId, status, amount, version, items]
+      required: [orderNo, status, amount, version, items]
       properties:
         orderNo:
           type: string
@@ -729,8 +754,10 @@ components:
           type: string
         storeId:
           type: string
+          nullable: true
         terminalId:
           type: string
+          nullable: true
         status:
           $ref: '#/components/schemas/OrderStatus'
         amount:
@@ -760,6 +787,12 @@ components:
         updatedAt:
           type: string
           format: date-time
+        terminalType:
+          type: string
+          enum: [POS, WEB, H5, API]
+        orderLineMode:
+          type: string
+          enum: [SKU_LINES, AMOUNT_ONLY]
 
     CancelRequest:
       type: object

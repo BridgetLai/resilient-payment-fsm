@@ -146,6 +146,25 @@ class SchedulerTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void p0_2_duplicatePaymentReconcilerDoesNotAlertAcrossMerchants() {
+        // Given
+        OrderEntity first =
+                seedOrder("A1", OrderState.PAID, NOW.minusSeconds(60), "basket-1");
+        first.setMerchantId("TENANT-A");
+        orders.saveAndFlush(first);
+        OrderEntity second =
+                seedOrder("A2", OrderState.PAID, NOW.minusSeconds(60), "basket-1");
+        second.setMerchantId("TENANT-B");
+        orders.saveAndFlush(second);
+
+        // When
+        reconciler.scan();
+
+        // Then
+        assertThat(alerts.codes()).isEmpty();
+    }
+
+    @Test
     void duplicatePaymentReconcilerIgnoresOnePaidOrderPerBasket() {
         // Given
         seedOrder("A1", OrderState.PAID, NOW.minusSeconds(60), "basket-1");

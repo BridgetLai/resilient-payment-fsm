@@ -33,12 +33,12 @@ public class ReservationReaper {
 
     private final InventoryReservationRepository reservations;
     private final OrderRepository orders;
-    private final InventoryService inventory;
+    private final InventoryPort inventory;
 
     public ReservationReaper(
             InventoryReservationRepository reservations,
             OrderRepository orders,
-            InventoryService inventory) {
+            InventoryPort inventory) {
         this.reservations = Objects.requireNonNull(reservations, "reservations");
         this.orders = Objects.requireNonNull(orders, "orders");
         this.inventory = Objects.requireNonNull(inventory, "inventory");

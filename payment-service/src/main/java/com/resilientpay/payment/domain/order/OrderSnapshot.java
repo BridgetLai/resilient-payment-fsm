@@ -28,6 +28,10 @@ import java.util.List;
  * @param payFailedAt instant the payment failed
  * @param items order items
  * @param refunds refunds recorded for the order
+ * @param channelMerchantId acquiring-channel merchant account
+ * @param terminalType client terminal type
+ * @param orderLineMode order line mode
+ * @param description optional order description
  */
 public record OrderSnapshot(
         long id,
@@ -48,7 +52,11 @@ public record OrderSnapshot(
         Instant paymentTimeoutAt,
         Instant payFailedAt,
         List<OrderItemSnapshot> items,
-        List<RefundSnapshot> refunds) {
+        List<RefundSnapshot> refunds,
+        String channelMerchantId,
+        TerminalType terminalType,
+        OrderLineMode orderLineMode,
+        String description) {
 
     public OrderSnapshot {
         items = List.copyOf(items);

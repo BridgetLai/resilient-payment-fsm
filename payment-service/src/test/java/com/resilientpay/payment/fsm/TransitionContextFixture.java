@@ -307,7 +307,11 @@ final class TransitionContextFixture {
                 paymentTimeoutAt,
                 payFailedAt,
                 effectiveItems,
-                effectiveRefunds);
+                effectiveRefunds,
+                merchantId,
+                com.resilientpay.payment.domain.order.TerminalType.POS,
+                com.resilientpay.payment.domain.order.OrderLineMode.SKU_LINES,
+                null);
         return new TransitionContext(
                 order,
                 effectiveRefunds,

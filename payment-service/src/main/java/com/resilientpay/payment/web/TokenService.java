@@ -3,6 +3,7 @@ package com.resilientpay.payment.web;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.resilientpay.payment.config.SecurityProperties;
+import com.resilientpay.payment.domain.order.TerminalType;
 import com.resilientpay.payment.service.UnauthorizedException;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -224,6 +225,7 @@ public class TokenService {
                 payload.merchantId(),
                 payload.storeId(),
                 payload.terminalId(),
+                payload.terminalType(),
                 scopes,
                 expiresAt);
     }
@@ -243,12 +245,17 @@ public class TokenService {
     }
 
     private static AuthPrincipal principal(Claims claims) {
+        TerminalType terminalType =
+                claims.terminalType() != null
+                        ? claims.terminalType()
+                        : (TYPE_POS.equals(claims.type()) ? TerminalType.POS : null);
         return new AuthPrincipal(
                 claims.merchantId(),
                 claims.storeId(),
                 claims.terminalId(),
                 claims.scopes(),
-                false);
+                false,
+                terminalType);
     }
 
     private static boolean constantTimeEquals(String expected, String actual) {
@@ -274,6 +281,7 @@ public class TokenService {
             String merchantId,
             String storeId,
             String terminalId,
+            TerminalType terminalType,
             List<String> scopes,
             long exp) {}
 
@@ -282,6 +290,7 @@ public class TokenService {
             String merchantId,
             String storeId,
             String terminalId,
+            TerminalType terminalType,
             Set<String> scopes,
             Instant expiresAt) {}
 }

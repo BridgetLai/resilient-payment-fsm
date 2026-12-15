@@ -49,8 +49,10 @@ callback path.
 ## INV-3 — Callback matching is pair-exact
 
 **Rule.** The merchant order number and channel transaction id are one-to-one, and a callback must
-match both. A mismatched pair is an invariant violation, not a business scenario: persist the
-callback for replay, raise a P1 alert, and do not process or refund it against the order.
+match both. The callback merchant is validated against the order's acquiring-channel merchant
+(`channel_merchant_id`), not against the platform tenant. A mismatched pair is an invariant
+violation, not a business scenario: persist the callback for replay, raise a P1 alert, and do not
+process or refund it against the order.
 Cross-order duplicate charges are detected by `basketId` reconciliation. Under this gateway
 profile, a same-order `PAY_SUCCESS` carrying a different TxID does not occur.
 
@@ -109,10 +111,12 @@ settled, not terminal: refunds can follow. `FULL_REFUNDED` is the end of the ord
 
 **Rule.** `basketId` identifies the physical shopping basket, not an order. After a failed or
 closed order, a new order for the same basket gets a new `orderNo` and reuses the same `basketId`;
-the old order stays terminal, and `basketId` never revives it. One basket expects exactly one
-successful payment: more than one `PAID` order for the same `basketId` is an anomaly, not a
-legitimate installment. A new order is rejected with `ACTIVE_PAYMENT_EXISTS` while the same basket
-has an order in `PAYING` or `AMOUNT_MISMATCH`.
+the old order stays terminal, and `basketId` never revives it. The active-basket guard is scoped by
+`merchant_id + store_id + basket_id`, so the same basket id under another tenant or store does not
+collide. One basket expects exactly one successful payment: more than one `PAID` order for the same
+tenant/store/basket is an anomaly, not a legitimate installment. A new order is rejected with
+`ACTIVE_PAYMENT_EXISTS` while the same tenant/store/basket has an order in `PAYING` or
+`AMOUNT_MISMATCH`.
 
 **Spec relation.** Extends rule 3b and design §8. Split payments are out of scope.
 

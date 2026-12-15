@@ -43,6 +43,8 @@ public class FakePaymentGateway implements PaymentGatewayAdapter {
     private final ConcurrentMap<String, GatewayRefundResult> lastRefundResults =
             new ConcurrentHashMap<>();
     private final AtomicReference<GatewayCloseResult> defaultCloseResult = new AtomicReference<>();
+    private final AtomicReference<InitiatePaymentCommand> lastInitiationCommand =
+            new AtomicReference<>();
     private final AtomicReference<GatewayRefundResult> defaultRefundResult = new AtomicReference<>();
 
     private final AtomicInteger initiateCalls = new AtomicInteger();
@@ -66,6 +68,7 @@ public class FakePaymentGateway implements PaymentGatewayAdapter {
     public GatewayInitiationResult initiatePayment(InitiatePaymentCommand command) {
         initiateCalls.incrementAndGet();
         Objects.requireNonNull(command, "command");
+        lastInitiationCommand.set(command);
         String normalizedOrderNo = requireOrderNo(command.orderNo());
         if (mode.get() == GatewayMode.DOWN) {
             return GatewayInitiationResult.retryable("GATEWAY_DOWN");
@@ -336,6 +339,11 @@ public class FakePaymentGateway implements PaymentGatewayAdapter {
         return mode.get();
     }
 
+    /** Returns the last initiation command received, or {@code null} before the first call. */
+    public InitiatePaymentCommand lastInitiationCommand() {
+        return lastInitiationCommand.get();
+    }
+
     /** Returns the number of {@link #initiatePayment(InitiatePaymentCommand)} calls. */
     public int initiateCalls() {
         return initiateCalls.get();
@@ -363,6 +371,7 @@ public class FakePaymentGateway implements PaymentGatewayAdapter {
 
     /** Clears all scripts and counters and restores the configured availability mode. */
     public void reset() {
+        lastInitiationCommand.set(null);
         initiations.clear();
         payments.clear();
         closeResults.clear();

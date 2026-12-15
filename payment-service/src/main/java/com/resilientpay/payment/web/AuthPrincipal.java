@@ -1,5 +1,6 @@
 package com.resilientpay.payment.web;
 
+import com.resilientpay.payment.domain.order.TerminalType;
 import com.resilientpay.payment.service.ForbiddenException;
 import java.util.Set;
 
@@ -15,16 +16,36 @@ import java.util.Set;
  * @param terminalId POS terminal the credential is bound to, or {@code null} when unbound
  * @param scopes granted permission scopes
  * @param manager whether the credential also carries a valid manager override
+ * @param terminalType terminal type bound to the credential, or {@code null}
  */
 public record AuthPrincipal(
         String merchantId,
         String storeId,
         String terminalId,
         Set<String> scopes,
-        boolean manager) {
+        boolean manager,
+        TerminalType terminalType) {
 
     public AuthPrincipal {
         scopes = scopes == null ? Set.of() : Set.copyOf(scopes);
+    }
+
+    /**
+     * Creates a principal without an explicit terminal type.
+     *
+     * @param merchantId merchant the credential belongs to
+     * @param storeId store the credential is bound to, or {@code null}
+     * @param terminalId terminal the credential is bound to, or {@code null}
+     * @param scopes granted permission scopes
+     * @param manager whether the credential also carries a valid manager override
+     */
+    public AuthPrincipal(
+            String merchantId,
+            String storeId,
+            String terminalId,
+            Set<String> scopes,
+            boolean manager) {
+        this(merchantId, storeId, terminalId, scopes, manager, null);
     }
 
     /**

@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,7 +39,8 @@ import org.springframework.transaction.annotation.Transactional;
  * propagation to the central inventory system.
  */
 @Service
-public class InventoryService {
+@ConditionalOnProperty(prefix = "inventory", name = "mode", havingValue = "local", matchIfMissing = true)
+public class InventoryService implements InventoryPort {
 
     /** Reservation status for an active POS hold. */
     public static final String STATUS_RESERVED = "RESERVED";
@@ -98,19 +100,9 @@ public class InventoryService {
         this.objectMapper = objectMapper;
     }
 
-    /**
-     * Result of a reservation attempt.
-     *
-     * @param reserved whether the whole order was held
-     * @param shortfallQty total units taken from online-held stock
-     * @param reservationIds persisted reservation identifiers in item order
-     */
-    public record ReservationResult(
-            boolean reserved, int shortfallQty, List<Long> reservationIds) {
-
-        public ReservationResult {
-            reservationIds = List.copyOf(reservationIds);
-        }
+    @Override
+    public boolean enabled() {
+        return true;
     }
 
     /**
@@ -125,13 +117,13 @@ public class InventoryService {
      * @return reservation outcome; {@code reserved=false} means insufficient store stock
      */
     @Transactional
-    public ReservationResult reserve(OrderSnapshot order, List<OrderItemSnapshot> items) {
+    public InventoryReservationResult reserve(OrderSnapshot order, List<OrderItemSnapshot> items) {
         List<Hold> holds = new ArrayList<>(items.size());
         for (OrderItemSnapshot item : items) {
             Hold hold = acquire(order.storeId(), item.sku(), item.qty());
             if (hold == null) {
                 releaseHolds(holds);
-                return new ReservationResult(false, 0, List.of());
+                return new InventoryReservationResult(false, 0, List.of());
             }
             holds.add(hold);
         }
@@ -158,7 +150,7 @@ public class InventoryService {
                 recordShortfall(order, item, hold.shortfallQty());
             }
         }
-        return new ReservationResult(true, totalShortfall, reservationIds);
+        return new InventoryReservationResult(true, totalShortfall, reservationIds);
     }
 
     /**
