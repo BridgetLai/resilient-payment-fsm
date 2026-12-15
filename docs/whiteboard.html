@@ -410,7 +410,8 @@
   <a href="#fsm">③ 订单状态机</a>
   <a href="#data">④ 数据模型</a>
   <a href="#invariants">⑤ 业务不变量</a>
-  <a href="#status">⑥ 当前进度</a>
+  <a href="#observability">⑥ 监控与告警</a>
+  <a href="#status">⑦ 当前进度</a>
 </nav>
 
 <main>
@@ -1448,6 +1449,54 @@
         <h3><span class="id">INV-9</span> 范围护栏</h3>
         <p>线上订单履约、改派、替换与线上退款不在本仓库范围内。本仓库只产出短拣事件与对账数据；这条不是运行时逻辑，是评审边界。</p>
       </article>
+    </div>
+  </section>
+
+  <section class="board" id="observability">
+    <div class="board-head">
+      <h2>监控与告警（observability）</h2>
+      <span class="tag">P1-4 · 规划中</span>
+    </div>
+    <p>本次 Phase 1 不做监控。下表是后续 P1-4 的监控口径；当前只有 Micrometer/Actuator 依赖和 <code>payment.audit.failures</code> 一个计数器，<code>AlertSink</code> 只有日志实现。</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>指标</th><th>采集方式</th><th>建议告警</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>支付成功率</td>
+            <td><code>PaymentPipeline</code> 每次决策打 counter：<code>payment.transitions{event,from,to,kind,channel,terminalType}</code>；成功率 = <code>PAID / (PAID + PAY_FAILED + EXPIRED + 有效取消)</code>，按 5m/1h 窗口计算。</td>
+            <td>某渠道/门店 5–10 分钟成功率低于基线（例如 &lt;90%）。</td>
+          </tr>
+          <tr>
+            <td>Outbox 积压</td>
+            <td>定时任务每 15–30s 查询 <code>t_gateway_outbox</code>，暴露 gauge：<code>due_pending</code>、<code>oldest_due_age_seconds</code>、<code>pending_total</code>、<code>dead_letter{taskType}</code>。</td>
+            <td><code>due_pending &gt; 100</code> 持续 5 分钟；最老 PENDING 超过 60s；DEAD_LETTER 增长。</td>
+          </tr>
+          <tr>
+            <td>PAYING 停留</td>
+            <td>定时查询 <code>t_order where status='PAYING'</code>，暴露 <code>paying_count</code>、<code>paying_oldest_age_seconds</code>、<code>paying_over_timeout_count</code>。</td>
+            <td>最老 PAYING 超过 <code>payment_timeout + 2×scanner间隔</code>，说明 stale scanner 或锁卡住。</td>
+          </tr>
+          <tr>
+            <td>对账积压</td>
+            <td>定时查询：<code>need_reconcile=1</code>、<code>REFUND_MANUAL_REQUIRED</code>、<code>DEAD_LETTER</code> 的 STATUS_CHECK/CLOSE_ORDER/REFUND、<code>t_webhook_callback</code> 的 anomaly 状态、终端状态下仍未释放的 reservation。</td>
+            <td>manual refund &gt; 0 持续 N 小时；need_reconcile 持续增长；dead letter 增加。</td>
+          </tr>
+          <tr>
+            <td>P1 告警通道</td>
+            <td>现在 <code>AlertSink</code> 只有 <code>LoggingAlertSink</code>，只打 ERROR 日志。需要实现 <code>CompositeAlertSink</code> + <code>WebhookAlertSink</code>（企微/钉钉/PagerDuty/事件总线），带签名、超时、重试、去重；日志作为兜底。</td>
+            <td>告警投递失败率 &gt; 0；P1 告警未在 N 分钟内送达。</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="note">
+      <strong>口径说明</strong><br>
+      成功率要区分订单成功率、回调成功率、渠道可用率，三个口径不要混在一起看。PAYING 停留目前没有出码时间字段，只能用 <code>created_at</code> 计算；要单独监控“出码后等待时间”需要补 <code>channel_tx_id_attached_at</code>。对账积压不只 <code>need_reconcile</code>，还要看 <code>REFUND_MANUAL_REQUIRED</code>、DEAD_LETTER 和 anomaly callback。告警通道要保证不阻塞业务、可重试、可去重，并带 <code>orderNo / merchantId / channel / terminalType</code> 排查字段。
     </div>
   </section>
 
