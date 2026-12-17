@@ -14,7 +14,12 @@ import com.resilientpay.payment.persistence.entity.OrderEntity;
 import com.resilientpay.payment.persistence.entity.RefundOrderEntity;
 import com.resilientpay.payment.persistence.repository.OrderRepository;
 import com.resilientpay.payment.persistence.repository.RefundOrderRepository;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -165,6 +170,98 @@ public class DemoCashierService {
         return result(orderNo, result, eventId, outcome);
     }
 
+    /**
+     * Returns the outbox, audit, and callback trace for one order.
+     *
+     * @param orderNo merchant order number
+     * @return read-only trace scoped to the order
+     */
+    public OrderTrace trace(String orderNo) {
+        OrderEntity order = requireOrder(orderNo);
+        String aggregateId = Long.toString(order.getId());
+        List<GatewayOutboxRow> gatewayOutbox =
+                jdbc.query(
+                        """
+                        SELECT id, task_type, status, retry_count, payload, last_error,
+                               created_at, updated_at
+                          FROM t_gateway_outbox
+                         WHERE aggregate_type = 'ORDER' AND aggregate_id = ?
+                         ORDER BY id
+                        """,
+                        (rs, rowNum) ->
+                                new GatewayOutboxRow(
+                                        rs.getLong("id"),
+                                        rs.getString("task_type"),
+                                        rs.getString("status"),
+                                        rs.getInt("retry_count"),
+                                        rs.getString("payload"),
+                                        rs.getString("last_error"),
+                                        instant(rs, "created_at"),
+                                        instant(rs, "updated_at")),
+                        aggregateId);
+        List<AuditOutboxRow> auditOutbox =
+                jdbc.query(
+                        """
+                        SELECT id, event_id, event_type, status, retry_count, payload,
+                               created_at, updated_at
+                          FROM t_audit_outbox
+                         WHERE aggregate_type = 'ORDER' AND aggregate_id = ?
+                         ORDER BY id
+                        """,
+                        (rs, rowNum) ->
+                                new AuditOutboxRow(
+                                        rs.getLong("id"),
+                                        rs.getString("event_id"),
+                                        rs.getString("event_type"),
+                                        rs.getString("status"),
+                                        rs.getInt("retry_count"),
+                                        rs.getString("payload"),
+                                        instant(rs, "created_at"),
+                                        instant(rs, "updated_at")),
+                        aggregateId);
+        List<AuditLogRow> auditLog =
+                jdbc.query(
+                        """
+                        SELECT id, `event`, from_state, to_state, outcome, actor, detail,
+                               created_at
+                          FROM t_audit_log
+                         WHERE aggregate_type = 'ORDER' AND aggregate_id = ?
+                         ORDER BY id
+                        """,
+                        (rs, rowNum) ->
+                                new AuditLogRow(
+                                        rs.getLong("id"),
+                                        rs.getString("event"),
+                                        rs.getString("from_state"),
+                                        rs.getString("to_state"),
+                                        rs.getString("outcome"),
+                                        rs.getString("actor"),
+                                        rs.getString("detail"),
+                                        instant(rs, "created_at")),
+                        aggregateId);
+        List<CallbackRow> callbacksForOrder =
+                jdbc.query(
+                        """
+                        SELECT callback_id, event_type, processing_outcome, received_at
+                          FROM t_webhook_callback
+                         WHERE JSON_UNQUOTE(JSON_EXTRACT(raw_payload, '$.orderNo')) = ?
+                         ORDER BY id
+                        """,
+                        (rs, rowNum) ->
+                                new CallbackRow(
+                                        rs.getString("callback_id"),
+                                        rs.getString("event_type"),
+                                        rs.getString("processing_outcome"),
+                                        instant(rs, "received_at")),
+                        orderNo);
+        return new OrderTrace(orderNo, gatewayOutbox, auditOutbox, auditLog, callbacksForOrder);
+    }
+
+    private static Instant instant(ResultSet rs, String column) throws SQLException {
+        Timestamp timestamp = rs.getTimestamp(column);
+        return timestamp == null ? null : timestamp.toInstant();
+    }
+
     private OrderEntity requireOrder(String orderNo) {
         return orders
                 .findByOrderNo(orderNo)
@@ -204,4 +301,49 @@ public class DemoCashierService {
             boolean duplicate,
             String callbackId,
             String outcome) {}
+
+    /** Read-only trace of the durable artifacts written for one order. */
+    public record OrderTrace(
+            String orderNo,
+            List<GatewayOutboxRow> gatewayOutbox,
+            List<AuditOutboxRow> auditOutbox,
+            List<AuditLogRow> auditLog,
+            List<CallbackRow> callbacks) {}
+
+    /** One gateway outbox row. */
+    public record GatewayOutboxRow(
+            long id,
+            String taskType,
+            String status,
+            int retryCount,
+            String payload,
+            String lastError,
+            Instant createdAt,
+            Instant updatedAt) {}
+
+    /** One audit outbox row. */
+    public record AuditOutboxRow(
+            long id,
+            String eventId,
+            String eventType,
+            String status,
+            int retryCount,
+            String payload,
+            Instant createdAt,
+            Instant updatedAt) {}
+
+    /** One materialized audit log row. */
+    public record AuditLogRow(
+            long id,
+            String event,
+            String fromState,
+            String toState,
+            String outcome,
+            String actor,
+            String detail,
+            Instant createdAt) {}
+
+    /** One stored callback row scoped to the order. */
+    public record CallbackRow(
+            String callbackId, String eventType, String processingOutcome, Instant receivedAt) {}
 }

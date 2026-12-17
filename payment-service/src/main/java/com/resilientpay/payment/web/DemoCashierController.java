@@ -12,6 +12,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
 import org.springframework.context.annotation.Profile;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -75,6 +76,11 @@ public class DemoCashierController {
             @PathVariable String orderNo, @Valid @RequestBody RefundFailureRequest request) {
         return cashier.simulateRefund(
                 orderNo, request.refundId(), false, request.failureKind());
+    }
+
+    @GetMapping("/orders/{orderNo}/trace")
+    public DemoCashierService.OrderTrace trace(@PathVariable String orderNo) {
+        return cashier.trace(orderNo);
     }
 
     private void seedDemoInventory(String storeId) {

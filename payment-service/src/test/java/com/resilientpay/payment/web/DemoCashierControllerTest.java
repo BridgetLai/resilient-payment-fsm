@@ -1,6 +1,7 @@
 package com.resilientpay.payment.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -269,6 +270,57 @@ class DemoCashierControllerTest extends AbstractIntegrationTest {
                         get("/api/v1/orders/" + first.orderNo())
                                 .header("Authorization", "Bearer " + first.token()))
                 .andExpect(jsonPath("$.refunds[0].status").value("IN_FLIGHT"));
+    }
+
+    @Test
+    void traceShowsOutboxAuditAndCallbacksForOrder() throws Exception {
+        // Given
+        PaidOrder paid = paidOrder("ST-" + shortId());
+        String refundId = initiateRefund(paid.token(), paid.orderNo(), paid.itemId(), 1);
+        mockMvc.perform(
+                        post("/api/v1/demo/cashier/orders/"
+                                        + paid.orderNo()
+                                        + "/refund-success")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"refundId\":\"%s\"}".formatted(refundId)))
+                .andExpect(status().isOk());
+
+        // When / Then
+        mockMvc.perform(get("/api/v1/demo/cashier/orders/" + paid.orderNo() + "/trace"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.orderNo").value(paid.orderNo()))
+                .andExpect(jsonPath("$.gatewayOutbox[0].taskType").value("REFUND"))
+                .andExpect(jsonPath("$.gatewayOutbox[0].status").value("SENT"))
+                .andExpect(
+                        jsonPath("$.gatewayOutbox[0].payload")
+                                .value(containsString(refundId)))
+                .andExpect(jsonPath("$.auditOutbox").isNotEmpty())
+                .andExpect(jsonPath("$.auditLog").isNotEmpty())
+                .andExpect(jsonPath("$.callbacks").isNotEmpty())
+                .andExpect(jsonPath("$.callbacks[0].eventType").value("PAY_SUCCESS"))
+                .andExpect(jsonPath("$.callbacks[0].processingOutcome").value("PROCESSED"));
+    }
+
+    @Test
+    void traceReturnsEmptyListsForNewOrder() throws Exception {
+        String store = "ST-" + shortId();
+        String token = startSession(store);
+        String orderNo = "POS-" + shortId();
+        createOrder(token, store, orderNo);
+
+        mockMvc.perform(get("/api/v1/demo/cashier/orders/" + orderNo + "/trace"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.gatewayOutbox").isEmpty())
+                .andExpect(jsonPath("$.auditOutbox").isEmpty())
+                .andExpect(jsonPath("$.auditLog").isEmpty())
+                .andExpect(jsonPath("$.callbacks").isEmpty());
+    }
+
+    @Test
+    void traceUnknownOrderIs404() throws Exception {
+        mockMvc.perform(get("/api/v1/demo/cashier/orders/UNKNOWN/trace"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
     }
 
     private String startSession(String store) throws Exception {
