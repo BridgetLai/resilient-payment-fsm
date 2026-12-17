@@ -89,6 +89,72 @@ class DemoCashierControllerTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void sessionSeedsAllDemoSkuInventoryRows() throws Exception {
+        // Given / When
+        String store = "ST-" + shortId();
+        startSession(store);
+
+        // Then
+        Integer seeded =
+                jdbc.queryForObject(
+                        """
+                        SELECT COUNT(*)
+                          FROM t_store_inventory
+                         WHERE store_id = ?
+                           AND sku IN ('SKU-1', 'SKU-2', 'SKU-3')
+                           AND allocated_qty = 1000
+                           AND pos_hold_qty = 0
+                           AND online_hold_qty = 0
+                           AND safety_stock = 0
+                        """,
+                        Integer.class,
+                        store);
+        assertThat(seeded).isEqualTo(3);
+    }
+
+    @Test
+    void multiLineOrderReservesEachDemoSkuAndReturnsAllItems() throws Exception {
+        // Given
+        String store = "ST-" + shortId();
+        String token = startSession(store);
+        String orderNo = "POS-" + shortId();
+
+        // When
+        mockMvc.perform(
+                        post("/api/v1/pos/orders")
+                                .header("Authorization", "Bearer " + token)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        """
+                                        {"orderNo":"%s","storeId":"%s","terminalId":"T01",
+                                         "basketId":"basket-%s","currency":"CNY",
+                                         "items":[{"sku":"SKU-1","qty":2},{"sku":"SKU-2","qty":1}]}
+                                        """
+                                                .formatted(orderNo, store, orderNo)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.amount.amountMinor").value(3000));
+
+        // Then
+        mockMvc.perform(
+                        get("/api/v1/orders/" + orderNo)
+                                .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(2));
+        assertThat(
+                        jdbc.queryForObject(
+                                "SELECT pos_hold_qty FROM t_store_inventory WHERE store_id = ? AND sku = 'SKU-1'",
+                                Integer.class,
+                                store))
+                .isEqualTo(2);
+        assertThat(
+                        jdbc.queryForObject(
+                                "SELECT pos_hold_qty FROM t_store_inventory WHERE store_id = ? AND sku = 'SKU-2'",
+                                Integer.class,
+                                store))
+                .isEqualTo(1);
+    }
+
+    @Test
     void sessionDoesNotOverwriteExistingStoreInventoryHolds() throws Exception {
         // Given: terminal T01 has an open order holding two units of SKU-1
         String store = "ST-" + shortId();
@@ -425,6 +491,18 @@ class DemoCashierControllerTest extends AbstractIntegrationTest {
         mockMvc.perform(get("/qrcode.js"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("QR Code Generator")));
+    }
+
+    @Test
+    void cashierPageExposesMultiLineOrderForm() throws Exception {
+        mockMvc.perform(get("/cashier.html"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Add product")))
+                .andExpect(content().string(containsString("order-lines")));
+        mockMvc.perform(get("/cashier.js"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("line-sku")))
+                .andExpect(content().string(containsString("line-qty")));
     }
 
     private String startSession(String store) throws Exception {

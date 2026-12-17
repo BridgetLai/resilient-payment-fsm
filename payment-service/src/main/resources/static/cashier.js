@@ -20,15 +20,17 @@
     const notice = document.getElementById("notice");
     const sessionForm = document.getElementById("session-form");
     const orderForm = document.getElementById("order-form");
+    const orderLines = document.getElementById("order-lines");
+    const addLineBtn = document.getElementById("add-line-btn");
     const storeInput = document.getElementById("store-id");
     const terminalInput = document.getElementById("terminal-id");
-    const skuInput = document.getElementById("sku");
-    const qtyInput = document.getElementById("qty");
     const paymentPanel = document.getElementById("payment-panel");
     const refundPanel = document.getElementById("refund-panel");
     const tracePanel = document.getElementById("trace-panel");
     const qrBox = document.querySelector(".qr-box");
     const qrContainer = document.getElementById("qr");
+    const DEMO_SKUS = ["SKU-1", "SKU-2", "SKU-3"];
+    const MAX_ORDER_LINES = 100;
 
     function clearNotice() {
         notice.hidden = true;
@@ -127,6 +129,72 @@
         }
     }
 
+    function refreshOrderLineControls() {
+        const rows = Array.from(orderLines.querySelectorAll(".order-line"));
+        rows.forEach(function (row) {
+            const remove = row.querySelector(".line-remove");
+            if (remove) {
+                remove.disabled = state.busy || rows.length <= 1;
+            }
+        });
+        addLineBtn.disabled = state.busy || !state.token || rows.length >= MAX_ORDER_LINES;
+    }
+
+    function nextFreeDemoSku() {
+        const used = new Set(
+            Array.from(orderLines.querySelectorAll(".line-sku")).map(function (input) {
+                return input.value.trim();
+            })
+        );
+        return DEMO_SKUS.find(function (sku) {
+            return !used.has(sku);
+        }) || "SKU-1";
+    }
+
+    function addOrderLine(sku, qty) {
+        const row = document.createElement("div");
+        row.className = "order-line";
+
+        const skuLabel = document.createElement("label");
+        skuLabel.textContent = "SKU";
+        const skuField = document.createElement("input");
+        skuField.className = "line-sku";
+        skuField.setAttribute("list", "demo-skus");
+        skuField.maxLength = 64;
+        skuField.required = true;
+        skuField.value = sku;
+        skuLabel.appendChild(skuField);
+
+        const qtyLabel = document.createElement("label");
+        qtyLabel.textContent = "Quantity";
+        const qtyField = document.createElement("input");
+        qtyField.className = "line-qty";
+        qtyField.type = "number";
+        qtyField.min = "1";
+        qtyField.max = "999";
+        qtyField.required = true;
+        qtyField.value = String(qty);
+        qtyLabel.appendChild(qtyField);
+
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "secondary small line-remove";
+        remove.textContent = "Remove";
+        remove.addEventListener("click", function () {
+            if (orderLines.querySelectorAll(".order-line").length <= 1) {
+                return;
+            }
+            row.remove();
+            refreshOrderLineControls();
+        });
+
+        row.appendChild(skuLabel);
+        row.appendChild(qtyLabel);
+        row.appendChild(remove);
+        orderLines.appendChild(row);
+        refreshOrderLineControls();
+    }
+
     function refreshStaticControls() {
         const status = state.order ? state.order.status : null;
         const paying = status === "PAYING";
@@ -137,6 +205,7 @@
         document.getElementById("cancel-btn").disabled = state.busy || !paying;
         document.getElementById("pay-success-btn").disabled = state.busy || !paying;
         document.getElementById("pay-failed-btn").disabled = state.busy || !paying;
+        refreshOrderLineControls();
     }
 
     function statusClass(status) {
@@ -441,7 +510,24 @@
         const random = Math.floor(Math.random() * 10000);
         const orderNo = "POS-" + now + "-" + random;
         const basketId = "basket-" + now + "-" + random;
-        const qty = Number(qtyInput.value);
+        const rows = Array.from(orderLines.querySelectorAll(".order-line"));
+        if (rows.length === 0) {
+            throw new Error("Add at least one product.");
+        }
+        if (rows.length > MAX_ORDER_LINES) {
+            throw new Error("An order may contain at most " + MAX_ORDER_LINES + " product lines.");
+        }
+        const items = rows.map(function (row) {
+            const sku = row.querySelector(".line-sku").value.trim();
+            const qty = Number(row.querySelector(".line-qty").value);
+            if (!sku) {
+                throw new Error("SKU is required on every product line.");
+            }
+            if (!Number.isInteger(qty) || qty < 1 || qty > 999) {
+                throw new Error("Quantity must be an integer between 1 and 999.");
+            }
+            return { sku: sku, qty: qty };
+        });
         const body = await api("/api/v1/pos/orders", {
             method: "POST",
             body: {
@@ -450,7 +536,7 @@
                 terminalId: state.terminalId,
                 basketId: basketId,
                 currency: "CNY",
-                items: [{ sku: skuInput.value.trim(), qty: qty }],
+                items: items,
             },
         });
         state.orderNo = body.orderNo;
@@ -566,6 +652,13 @@
         runAction(createOrder);
     });
 
+    addLineBtn.addEventListener("click", function () {
+        if (state.busy) {
+            return;
+        }
+        addOrderLine(nextFreeDemoSku(), "1");
+    });
+
     document.getElementById("cancel-btn").addEventListener("click", function () {
         runAction(cancelOrder);
     });
@@ -582,6 +675,7 @@
         });
     });
 
+    addOrderLine("SKU-1", "1");
     refreshStaticControls();
     setInterval(updateCountdown, 250);
 })();

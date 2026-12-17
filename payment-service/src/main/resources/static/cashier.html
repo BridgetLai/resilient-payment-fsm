@@ -34,16 +34,19 @@
 
     <section class="panel" id="order-panel" hidden>
       <h2>New order</h2>
-      <form id="order-form" class="row-form">
-        <label>SKU
-          <input id="sku" name="sku" value="SKU-1" maxlength="64" required>
-        </label>
-        <label>Quantity
-          <input id="qty" name="qty" type="number" min="1" max="999" value="1" required>
-        </label>
-        <button id="charge-btn" type="submit">Charge</button>
+      <form id="order-form" class="order-form">
+        <div id="order-lines" class="order-lines"></div>
+        <div class="order-actions">
+          <button id="add-line-btn" type="button" class="secondary">+ Add product</button>
+          <button id="charge-btn" type="submit">Charge</button>
+        </div>
       </form>
-      <p class="muted">Price comes from the server catalogue. Demo inventory is seeded for SKU-1.</p>
+      <datalist id="demo-skus">
+        <option value="SKU-1"></option>
+        <option value="SKU-2"></option>
+        <option value="SKU-3"></option>
+      </datalist>
+      <p class="muted">Price comes from the server catalogue. Demo inventory is seeded for SKU-1, SKU-2, and SKU-3.</p>
     </section>
 
     <section class="panel wide" id="payment-panel" hidden>

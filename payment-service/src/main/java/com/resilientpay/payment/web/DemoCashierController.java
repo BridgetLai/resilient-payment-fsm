@@ -10,6 +10,7 @@ import jakarta.validation.constraints.Size;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Objects;
 import org.springframework.context.annotation.Profile;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -25,7 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/demo/cashier")
 public class DemoCashierController {
 
-    private static final String DEMO_SKU = "SKU-1";
+    private static final List<String> DEMO_SKUS = List.of("SKU-1", "SKU-2", "SKU-3");
     private static final int DEMO_ALLOCATED_QTY = 1000;
     private static final Duration TOKEN_TTL = Duration.ofHours(1);
 
@@ -84,19 +85,21 @@ public class DemoCashierController {
     }
 
     private void seedDemoInventory(String storeId) {
-        inventory
-                .findByStoreIdAndSku(storeId, DEMO_SKU)
-                .orElseGet(
-                        () -> {
-                            StoreInventoryEntity pool = new StoreInventoryEntity();
-                            pool.setStoreId(storeId);
-                            pool.setSku(DEMO_SKU);
-                            pool.setAllocatedQty(DEMO_ALLOCATED_QTY);
-                            pool.setPosHoldQty(0);
-                            pool.setOnlineHoldQty(0);
-                            pool.setSafetyStock(0);
-                            return inventory.saveAndFlush(pool);
-                        });
+        for (String sku : DEMO_SKUS) {
+            inventory
+                    .findByStoreIdAndSku(storeId, sku)
+                    .orElseGet(
+                            () -> {
+                                StoreInventoryEntity pool = new StoreInventoryEntity();
+                                pool.setStoreId(storeId);
+                                pool.setSku(sku);
+                                pool.setAllocatedQty(DEMO_ALLOCATED_QTY);
+                                pool.setPosHoldQty(0);
+                                pool.setOnlineHoldQty(0);
+                                pool.setSafetyStock(0);
+                                return inventory.saveAndFlush(pool);
+                            });
+        }
     }
 
     /** Session bootstrap request for the demo cashier page. */

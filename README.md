@@ -155,8 +155,10 @@ the gateway availability mode.
 With the demo profile running, open `http://localhost:8080/cashier.html` in a browser. The page
 provides a cashier flow without curl:
 
-1. Enter a store and terminal to obtain a POS token and seed the demo `SKU-1` inventory.
-2. Create an order, display its amount and QR, and watch order status polling.
+1. Enter a store and terminal to obtain a POS token and seed the demo inventory for `SKU-1`,
+   `SKU-2`, and `SKU-3`.
+2. Create an order with one or more product lines, display its amount and QR, and watch order
+   status polling.
 3. Simulate gateway payment success or failure, and cancel an unpaid order.
 4. After payment, initiate an item refund and simulate refund success or failure.
 5. Inspect the order's gateway outbox, audit outbox, audit log, and callback trace.

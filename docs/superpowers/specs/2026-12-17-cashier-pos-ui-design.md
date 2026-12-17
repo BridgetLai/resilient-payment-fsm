@@ -79,12 +79,15 @@ Chosen: **A**.
 ### 5.2 Cashier flow
 
 1. **Session**: enter store and terminal (demo defaults, e.g. `S001` / `T01`) and click
-   "进入收银". The page calls `POST /api/v1/demo/cashier/session`, receives a POS bearer token,
-   and keeps it in memory. The endpoint also seeds the demo store pool for the demo SKU so the
-   first order does not need a manual internal API call.
-2. **Create order**: enter SKU (default `SKU-1`) and quantity, click "收款". The page calls
-   `POST /api/v1/pos/orders` with a unique `orderNo` and `basketId`. The response shows the
-   amount, `orderNo`, QR rendered from `payment.qrCode`, and `expiresAt` countdown.
+   "Enter cashier". The page calls `POST /api/v1/demo/cashier/session`, receives a POS bearer
+   token, and keeps it in memory. The endpoint also seeds the demo store pool for `SKU-1`,
+   `SKU-2`, and `SKU-3` when those rows are absent so the first order does not need a manual
+   internal API call.
+2. **Create order**: build one or more product lines (SKU and quantity; add/remove rows), click
+   "Charge". The page calls `POST /api/v1/pos/orders` with all lines, a unique `orderNo`, and
+   `basketId`. The response shows the amount, `orderNo`, QR rendered from `payment.qrCode`, and
+   `expiresAt` countdown. Multi-line orders create one order item and refundable balance per
+   line.
 3. **Poll status**: poll `GET /api/v1/orders/{orderNo}` (about once per second) and update the
    status, paid amount, items, and refunds.
 4. **Unpaid actions**: "取消订单" calls the existing cancel endpoint.
@@ -111,7 +114,7 @@ exist and normal auth applies.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| `POST` | `/api/v1/demo/cashier/session` | Issue a POS token for `{storeId, terminalId}` and seed demo inventory (`SKU-1`, 1000 units) |
+| `POST` | `/api/v1/demo/cashier/session` | Issue a POS token for `{storeId, terminalId}` and seed demo inventory (`SKU-1`, `SKU-2`, `SKU-3`, 1000 units each) if absent |
 | `POST` | `/api/v1/demo/cashier/orders/{orderNo}/pay-success` | Simulate a verified `PAY_SUCCESS` callback |
 | `POST` | `/api/v1/demo/cashier/orders/{orderNo}/pay-failed` | Simulate a verified `PAY_FAILED` callback |
 | `POST` | `/api/v1/demo/cashier/orders/{orderNo}/refund-success` | Simulate a verified `REFUND_CALLBACK_SUCCESS` for `{refundId}` |
@@ -146,7 +149,7 @@ snapshot. The endpoint is read-only and exposes no credentials or webhook secret
 
 | Step | UI action | Expected visible result |
 | --- | --- | --- |
-| 1 | Enter cashier session | Demo token obtained; `SKU-1` inventory seeded |
+| 1 | Enter cashier session | Demo token obtained; `SKU-1`/`SKU-2`/`SKU-3` inventories seeded |
 | 2 | Create order | Order `PAYING`, QR/amount shown, `orderNo` visible |
 | 3 | Simulate payment success | Order `PAID`; audit outbox/log rows appear; callback `PROCESSED` |
 | 4 | Initiate item refund | Order `REFUNDING`; refund row `IN_FLIGHT`; gateway outbox `REFUND` row appears and reaches `SENT`; audit outbox/log rows appear |

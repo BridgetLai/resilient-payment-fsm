@@ -454,13 +454,14 @@ production contract.
 
 The demo cashier page is served at `GET /cashier.html`. It uses the authenticated POS endpoints
 plus these demo-only endpoints under `/api/v1/demo/cashier/**`. They exist only with the `demo`
-Spring profile; `/api/v1/demo/` bypasses bearer authentication only while the `demo` profile is
-active. Outside `demo`, unauthenticated calls return 401 and authenticated calls return 404.
+Spring profile; `/api/v1/demo/cashier/` bypasses bearer authentication only while the `demo`
+profile is active. Outside `demo`, unauthenticated calls return 401 and authenticated calls return
+404.
 
 `POST /api/v1/demo/cashier/session`
 
 Request: `{"storeId":"S001","terminalId":"T01"}`. Returns a one-hour POS token and seeds the demo
-`SKU-1` inventory for the store.
+`SKU-1`, `SKU-2`, and `SKU-3` inventories for the store if those rows do not exist.
 
 ```json
 {
