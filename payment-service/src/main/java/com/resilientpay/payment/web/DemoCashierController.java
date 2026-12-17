@@ -2,6 +2,7 @@ package com.resilientpay.payment.web;
 
 import com.resilientpay.payment.persistence.entity.StoreInventoryEntity;
 import com.resilientpay.payment.persistence.repository.StoreInventoryRepository;
+import com.resilientpay.payment.service.DemoCashierService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -10,6 +11,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
 import org.springframework.context.annotation.Profile;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -27,12 +29,17 @@ public class DemoCashierController {
 
     private final TokenService tokens;
     private final StoreInventoryRepository inventory;
+    private final DemoCashierService cashier;
     private final Clock clock;
 
     public DemoCashierController(
-            TokenService tokens, StoreInventoryRepository inventory, Clock clock) {
+            TokenService tokens,
+            StoreInventoryRepository inventory,
+            DemoCashierService cashier,
+            Clock clock) {
         this.tokens = Objects.requireNonNull(tokens, "tokens");
         this.inventory = Objects.requireNonNull(inventory, "inventory");
+        this.cashier = Objects.requireNonNull(cashier, "cashier");
         this.clock = Objects.requireNonNull(clock, "clock");
     }
 
@@ -44,6 +51,16 @@ public class DemoCashierController {
         seedDemoInventory(request.storeId());
         return new SessionResponse(
                 token, expiresAt, request.storeId(), request.terminalId());
+    }
+
+    @PostMapping("/orders/{orderNo}/pay-success")
+    public DemoCashierService.SimulationResult paySuccess(@PathVariable String orderNo) {
+        return cashier.simulatePayment(orderNo, true);
+    }
+
+    @PostMapping("/orders/{orderNo}/pay-failed")
+    public DemoCashierService.SimulationResult payFailed(@PathVariable String orderNo) {
+        return cashier.simulatePayment(orderNo, false);
     }
 
     private void seedDemoInventory(String storeId) {
