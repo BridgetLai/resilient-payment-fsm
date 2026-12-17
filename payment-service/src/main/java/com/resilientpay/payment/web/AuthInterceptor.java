@@ -5,6 +5,8 @@ import com.resilientpay.payment.service.UnauthorizedException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.Objects;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
 
@@ -23,20 +25,27 @@ public class AuthInterceptor implements HandlerInterceptor {
 
     private static final String WEBHOOK_PREFIX = "/api/v1/webhooks/";
     private static final String INTERNAL_PREFIX = "/api/v1/internal/";
+    private static final String DEMO_PREFIX = "/api/v1/demo/";
     private static final String BEARER_PREFIX = "Bearer ";
     private static final String INTERNAL_TOKEN_HEADER = "X-Internal-Token";
     private static final String MANAGER_OVERRIDE_HEADER = "X-Manager-Override";
 
     private final TokenService tokens;
+    private final Environment environment;
 
-    public AuthInterceptor(TokenService tokens) {
+    public AuthInterceptor(TokenService tokens, Environment environment) {
         this.tokens = Objects.requireNonNull(tokens, "tokens");
+        this.environment = Objects.requireNonNull(environment, "environment");
     }
 
     @Override
     public boolean preHandle(
             HttpServletRequest request, HttpServletResponse response, Object handler) {
         String path = request.getRequestURI();
+        if (environment.acceptsProfiles(Profiles.of("demo"))
+                && path.startsWith(DEMO_PREFIX)) {
+            return true;
+        }
         if (path.startsWith(WEBHOOK_PREFIX)) {
             return true;
         }
