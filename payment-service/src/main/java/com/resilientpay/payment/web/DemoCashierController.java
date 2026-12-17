@@ -1,5 +1,6 @@
 package com.resilientpay.payment.web;
 
+import com.resilientpay.payment.domain.refund.RefundFailureKind;
 import com.resilientpay.payment.persistence.entity.StoreInventoryEntity;
 import com.resilientpay.payment.persistence.repository.StoreInventoryRepository;
 import com.resilientpay.payment.service.DemoCashierService;
@@ -63,6 +64,19 @@ public class DemoCashierController {
         return cashier.simulatePayment(orderNo, false);
     }
 
+    @PostMapping("/orders/{orderNo}/refund-success")
+    public DemoCashierService.SimulationResult refundSuccess(
+            @PathVariable String orderNo, @Valid @RequestBody RefundSuccessRequest request) {
+        return cashier.simulateRefund(orderNo, request.refundId(), true, null);
+    }
+
+    @PostMapping("/orders/{orderNo}/refund-failed")
+    public DemoCashierService.SimulationResult refundFailed(
+            @PathVariable String orderNo, @Valid @RequestBody RefundFailureRequest request) {
+        return cashier.simulateRefund(
+                orderNo, request.refundId(), false, request.failureKind());
+    }
+
     private void seedDemoInventory(String storeId) {
         StoreInventoryEntity pool =
                 inventory
@@ -85,4 +99,11 @@ public class DemoCashierController {
     /** Session bootstrap response carrying a short-lived POS token. */
     public record SessionResponse(
             String token, Instant expiresAt, String storeId, String terminalId) {}
+
+    /** Request to simulate a successful refund callback. */
+    public record RefundSuccessRequest(@NotBlank String refundId) {}
+
+    /** Request to simulate a failed refund callback. */
+    public record RefundFailureRequest(
+            @NotBlank String refundId, RefundFailureKind failureKind) {}
 }

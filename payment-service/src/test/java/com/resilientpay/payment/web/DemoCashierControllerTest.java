@@ -167,6 +167,110 @@ class DemoCashierControllerTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.code").value("NOT_FOUND"));
     }
 
+    @Test
+    void simulateRefundSuccessSettlesRefundAndWritesRefundOutbox() throws Exception {
+        // Given
+        PaidOrder paid = paidOrder("ST-" + shortId());
+        String refundId = initiateRefund(paid.token(), paid.orderNo(), paid.itemId(), 1);
+
+        // When
+        mockMvc.perform(
+                        post("/api/v1/demo/cashier/orders/"
+                                        + paid.orderNo()
+                                        + "/refund-success")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"refundId\":\"%s\"}".formatted(refundId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultingStatus").value("PARTIAL_REFUNDED"))
+                .andExpect(jsonPath("$.outcome").value("PROCESSED"));
+
+        // Then
+        mockMvc.perform(
+                        get("/api/v1/orders/" + paid.orderNo())
+                                .header("Authorization", "Bearer " + paid.token()))
+                .andExpect(jsonPath("$.status").value("PARTIAL_REFUNDED"))
+                .andExpect(jsonPath("$.refunds[0].status").value("REFUND_SUCCESS"));
+        assertThat(outboxRows(paid.orderNo()))
+                .anySatisfy(row -> assertThat(row).contains("REFUND", refundId));
+    }
+
+    @Test
+    void simulateRefundNonRetryableFailureRequiresManualResolution() throws Exception {
+        PaidOrder paid = paidOrder("ST-" + shortId());
+        String refundId = initiateRefund(paid.token(), paid.orderNo(), paid.itemId(), 1);
+
+        mockMvc.perform(
+                        post("/api/v1/demo/cashier/orders/"
+                                        + paid.orderNo()
+                                        + "/refund-failed")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        "{\"refundId\":\"%s\",\"failureKind\":\"NON_RETRYABLE\"}"
+                                                .formatted(refundId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultingStatus").value("REFUND_MANUAL_REQUIRED"))
+                .andExpect(jsonPath("$.outcome").value("PROCESSED"));
+
+        mockMvc.perform(
+                        get("/api/v1/orders/" + paid.orderNo())
+                                .header("Authorization", "Bearer " + paid.token()))
+                .andExpect(jsonPath("$.status").value("REFUND_MANUAL_REQUIRED"))
+                .andExpect(jsonPath("$.refunds[0].status").value("REFUND_REJECTED"));
+    }
+
+    @Test
+    void simulateRefundRetryableFailureKeepsOrderRefunding() throws Exception {
+        PaidOrder paid = paidOrder("ST-" + shortId());
+        String refundId = initiateRefund(paid.token(), paid.orderNo(), paid.itemId(), 1);
+
+        mockMvc.perform(
+                        post("/api/v1/demo/cashier/orders/"
+                                        + paid.orderNo()
+                                        + "/refund-failed")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        "{\"refundId\":\"%s\",\"failureKind\":\"RETRYABLE\"}"
+                                                .formatted(refundId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultingStatus").value("REFUNDING"));
+
+        mockMvc.perform(
+                        get("/api/v1/orders/" + paid.orderNo())
+                                .header("Authorization", "Bearer " + paid.token()))
+                .andExpect(jsonPath("$.status").value("REFUNDING"))
+                .andExpect(jsonPath("$.refunds[0].status").value("IN_FLIGHT"));
+    }
+
+    @Test
+    void simulateRefundRejectsUnknownOrForeignRefund() throws Exception {
+        PaidOrder first = paidOrder("ST-" + shortId());
+        PaidOrder second = paidOrder("ST-" + shortId());
+        String firstRefund = initiateRefund(first.token(), first.orderNo(), first.itemId(), 1);
+
+        mockMvc.perform(
+                        post("/api/v1/demo/cashier/orders/"
+                                        + second.orderNo()
+                                        + "/refund-success")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"refundId\":\"%s\"}".formatted(firstRefund)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+
+        mockMvc.perform(
+                        post("/api/v1/demo/cashier/orders/"
+                                        + first.orderNo()
+                                        + "/refund-success")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"refundId\":\"RF-UNKNOWN\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+
+        mockMvc.perform(
+                        get("/api/v1/orders/" + first.orderNo())
+                                .header("Authorization", "Bearer " + first.token()))
+                .andExpect(jsonPath("$.refunds[0].status").value("IN_FLIGHT"));
+    }
+
     private String startSession(String store) throws Exception {
         MvcResult session =
                 mockMvc.perform(
@@ -211,7 +315,66 @@ class DemoCashierControllerTest extends AbstractIntegrationTest {
                 outcome);
     }
 
+    private PaidOrder paidOrder(String store) throws Exception {
+        String token = startSession(store);
+        String orderNo = "POS-" + shortId();
+        createOrder(token, store, orderNo);
+        mockMvc.perform(post("/api/v1/demo/cashier/orders/" + orderNo + "/pay-success"))
+                .andExpect(status().isOk());
+        MvcResult order =
+                mockMvc.perform(
+                                get("/api/v1/orders/" + orderNo)
+                                        .header("Authorization", "Bearer " + token))
+                        .andExpect(status().isOk())
+                        .andReturn();
+        String itemId =
+                objectMapper
+                        .readTree(order.getResponse().getContentAsString())
+                        .at("/items/0/itemId")
+                        .asText();
+        return new PaidOrder(token, orderNo, itemId);
+    }
+
+    private String initiateRefund(String token, String orderNo, String itemId, int qty)
+            throws Exception {
+        MvcResult refund =
+                mockMvc.perform(
+                                post("/api/v1/pos/orders/"
+                                                + orderNo
+                                                + "/items/"
+                                                + itemId
+                                                + "/refunds")
+                                        .header("Authorization", "Bearer " + token)
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content(
+                                                "{\"qty\":%d,\"reason\":\"DAMAGED\",\"force\":false}"
+                                                        .formatted(qty)))
+                        .andExpect(status().isAccepted())
+                        .andReturn();
+        return objectMapper
+                .readTree(refund.getResponse().getContentAsString())
+                .get("refundId")
+                .asText();
+    }
+
+    private java.util.List<String> outboxRows(String orderNo) {
+        Long orderId =
+                jdbc.queryForObject(
+                        "SELECT id FROM t_order WHERE order_no = ?", Long.class, orderNo);
+        return jdbc.queryForList(
+                """
+                SELECT CONCAT(task_type, '|', status, '|', payload)
+                  FROM t_gateway_outbox
+                 WHERE aggregate_type = 'ORDER' AND aggregate_id = ?
+                 ORDER BY id
+                """,
+                String.class,
+                Long.toString(orderId));
+    }
+
     private static String shortId() {
         return UUID.randomUUID().toString().substring(0, 8);
     }
+
+    private record PaidOrder(String token, String orderNo, String itemId) {}
 }

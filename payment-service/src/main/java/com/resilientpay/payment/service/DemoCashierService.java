@@ -3,6 +3,7 @@ package com.resilientpay.payment.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.resilientpay.payment.domain.context.PaymentEventPayload;
+import com.resilientpay.payment.domain.context.RefundEventPayload;
 import com.resilientpay.payment.domain.money.Money;
 import com.resilientpay.payment.domain.order.OrderEvent;
 import com.resilientpay.payment.domain.order.OrderState;
@@ -10,6 +11,7 @@ import com.resilientpay.payment.domain.refund.RefundFailureKind;
 import com.resilientpay.payment.fsm.TransitionKind;
 import com.resilientpay.payment.fsm.TransitionOutcome;
 import com.resilientpay.payment.persistence.entity.OrderEntity;
+import com.resilientpay.payment.persistence.entity.RefundOrderEntity;
 import com.resilientpay.payment.persistence.repository.OrderRepository;
 import com.resilientpay.payment.persistence.repository.RefundOrderRepository;
 import java.time.Clock;
@@ -87,6 +89,72 @@ public class DemoCashierService {
                     success
                             ? payments.onPaySuccess(payload)
                             : payments.onPayFailed(payload);
+            outcome = outcome(result);
+        } catch (OrderNotFoundException ex) {
+            outcome = OUTCOME_UNKNOWN_ORDER;
+        } catch (RuntimeException ex) {
+            outcome = OUTCOME_DEFERRED;
+        }
+        callbacks.markProcessed(eventId, outcome);
+        return result(orderNo, result, eventId, outcome);
+    }
+
+    /**
+     * Simulates a verified gateway refund callback for an existing refund row.
+     *
+     * @param orderNo merchant order number
+     * @param refundId refund identifier belonging to the order
+     * @param success whether the simulated callback is success rather than failure
+     * @param failureKind failure classification for a failed callback, defaulting to non-retryable
+     * @return resulting order status, callback id, and processing outcome
+     */
+    public SimulationResult simulateRefund(
+            String orderNo, String refundId, boolean success, RefundFailureKind failureKind) {
+        OrderEntity order = requireOrder(orderNo);
+        RefundOrderEntity refund =
+                refunds.findByOrderId(order.getId()).stream()
+                        .filter(candidate -> Objects.equals(candidate.getRefundId(), refundId))
+                        .findFirst()
+                        .orElseThrow(
+                                () ->
+                                        new IllegalArgumentException(
+                                                "Unknown refund "
+                                                        + refundId
+                                                        + " for order "
+                                                        + orderNo));
+        String eventId = "demo-" + UUID.randomUUID();
+        RefundFailureKind effectiveKind =
+                failureKind == null ? RefundFailureKind.NON_RETRYABLE : failureKind;
+        RefundEventPayload payload =
+                success
+                        ? new RefundEventPayload(
+                                eventId,
+                                OrderEvent.REFUND_CALLBACK_SUCCESS,
+                                order.getChannelMerchantId(),
+                                order.getOrderNo(),
+                                refundId,
+                                new Money(order.getCurrency(), refund.getAmountMinor()),
+                                null,
+                                clock.instant(),
+                                null)
+                        : new RefundEventPayload(
+                                eventId,
+                                OrderEvent.REFUND_CALLBACK_FAILED,
+                                order.getChannelMerchantId(),
+                                order.getOrderNo(),
+                                refundId,
+                                null,
+                                effectiveKind == RefundFailureKind.RETRYABLE
+                                        ? "DEMO_RETRYABLE"
+                                        : "DEMO_NON_RETRYABLE",
+                                clock.instant(),
+                                effectiveKind);
+        callbacks.store(eventId, payload.eventType().name(), toJson(payload));
+
+        TransitionResult result = null;
+        String outcome;
+        try {
+            result = refundService.onRefundCallback(payload);
             outcome = outcome(result);
         } catch (OrderNotFoundException ex) {
             outcome = OUTCOME_UNKNOWN_ORDER;
