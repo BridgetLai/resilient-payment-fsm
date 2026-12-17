@@ -501,6 +501,31 @@ Request: `{"refundId":"RF-...","failureKind":"NON_RETRYABLE"}` (`failureKind` is
 return the same shape as payment simulation. Unknown order returns 404; unknown or foreign
 `refundId` returns 400 `VALIDATION_ERROR`.
 
+`POST /api/v1/demo/cashier/orders/{orderNo}/callbacks`
+
+Simulates a gateway callback with optional payload overrides for out-of-order and tampered
+callback scenarios. Fields other than `type` are optional unless noted:
+
+```json
+{
+  "type": "PAY_SUCCESS",
+  "refundId": "RF-...",
+  "amountMinor": 1999,
+  "merchantId": "M-WRONG",
+  "channelTxId": "wrong-tx",
+  "failureCode": "DEMO_DECLINED",
+  "failureKind": "NON_RETRYABLE"
+}
+```
+
+`type` is `PAY_SUCCESS`, `PAY_FAILED`, `REFUND_CALLBACK_SUCCESS`, or `REFUND_CALLBACK_FAILED`.
+Defaults come from the stored order/refund: merchant from `channelMerchantId`, payment tx id from
+`channelTxId`, payment amount from the order amount, refund amount from the refund row (falling
+back to paid/order amount for an unknown `refundId`), and failure classification to
+`NON_RETRYABLE`. Refund types require `refundId`; unknown refund ids are allowed so the UI can
+simulate orphan callbacks. The response is the same shape as payment simulation; unsupported
+types, missing refund id, or non-positive `amountMinor` return 400 `VALIDATION_ERROR`.
+
 `GET /api/v1/demo/cashier/orders/{orderNo}/trace`
 
 Returns this order's durable trace; unknown order returns 404.

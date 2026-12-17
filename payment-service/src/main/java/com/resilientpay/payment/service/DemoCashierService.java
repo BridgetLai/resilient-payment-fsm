@@ -21,6 +21,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -73,37 +74,16 @@ public class DemoCashierService {
      * @return resulting order status, callback id, and processing outcome
      */
     public SimulationResult simulatePayment(String orderNo, boolean success) {
-        OrderEntity order = requireOrder(orderNo);
-        String eventId = "demo-" + UUID.randomUUID();
-        PaymentEventPayload payload =
-                new PaymentEventPayload(
-                        eventId,
-                        success ? OrderEvent.PAY_SUCCESS : OrderEvent.PAY_FAILED,
-                        order.getChannelMerchantId(),
-                        order.getOrderNo(),
-                        order.getChannelTxId(),
-                        success
-                                ? new Money(order.getCurrency(), order.getOrderAmountMinor())
-                                : null,
-                        success ? clock.instant() : null,
-                        success ? null : "DEMO_DECLINED");
-        callbacks.store(eventId, payload.eventType().name(), toJson(payload));
-
-        TransitionResult result = null;
-        String outcome;
-        try {
-            result =
-                    success
-                            ? payments.onPaySuccess(payload)
-                            : payments.onPayFailed(payload);
-            outcome = outcome(result);
-        } catch (OrderNotFoundException ex) {
-            outcome = OUTCOME_UNKNOWN_ORDER;
-        } catch (RuntimeException ex) {
-            outcome = OUTCOME_DEFERRED;
-        }
-        callbacks.markProcessed(eventId, outcome);
-        return result(orderNo, result, eventId, outcome);
+        return simulateCallback(
+                orderNo,
+                new CallbackSpec(
+                        success ? "PAY_SUCCESS" : "PAY_FAILED",
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null));
     }
 
     /**
@@ -118,46 +98,139 @@ public class DemoCashierService {
     public SimulationResult simulateRefund(
             String orderNo, String refundId, boolean success, RefundFailureKind failureKind) {
         OrderEntity order = requireOrder(orderNo);
-        RefundOrderEntity refund =
-                refunds.findByOrderId(order.getId()).stream()
-                        .filter(candidate -> Objects.equals(candidate.getRefundId(), refundId))
-                        .findFirst()
-                        .orElseThrow(
-                                () ->
-                                        new IllegalArgumentException(
-                                                "Unknown refund "
-                                                        + refundId
-                                                        + " for order "
-                                                        + orderNo));
-        String eventId = "demo-" + UUID.randomUUID();
-        RefundFailureKind effectiveKind =
-                failureKind == null ? RefundFailureKind.NON_RETRYABLE : failureKind;
-        RefundEventPayload payload =
-                success
-                        ? new RefundEventPayload(
-                                eventId,
-                                OrderEvent.REFUND_CALLBACK_SUCCESS,
-                                order.getChannelMerchantId(),
-                                order.getOrderNo(),
-                                refundId,
-                                new Money(order.getCurrency(), refund.getAmountMinor()),
-                                null,
-                                clock.instant(),
-                                null)
-                        : new RefundEventPayload(
-                                eventId,
-                                OrderEvent.REFUND_CALLBACK_FAILED,
-                                order.getChannelMerchantId(),
-                                order.getOrderNo(),
-                                refundId,
-                                null,
-                                effectiveKind == RefundFailureKind.RETRYABLE
-                                        ? "DEMO_RETRYABLE"
-                                        : "DEMO_NON_RETRYABLE",
-                                clock.instant(),
-                                effectiveKind);
-        callbacks.store(eventId, payload.eventType().name(), toJson(payload));
+        refunds.findByOrderId(order.getId()).stream()
+                .filter(candidate -> Objects.equals(candidate.getRefundId(), refundId))
+                .findFirst()
+                .orElseThrow(
+                        () ->
+                                new IllegalArgumentException(
+                                        "Unknown refund "
+                                                + refundId
+                                                + " for order "
+                                                + orderNo));
+        return simulateCallback(
+                orderNo,
+                new CallbackSpec(
+                        success ? "REFUND_CALLBACK_SUCCESS" : "REFUND_CALLBACK_FAILED",
+                        refundId,
+                        null,
+                        null,
+                        null,
+                        null,
+                        failureKind));
+    }
 
+    /**
+     * Simulates a verified gateway callback with optional payload overrides for demo scenarios.
+     *
+     * @param orderNo merchant order number
+     * @param spec callback type and optional merchant, transaction id, amount, refund id, or
+     *     failure overrides
+     * @return resulting order status, callback id, and processing outcome
+     */
+    public SimulationResult simulateCallback(String orderNo, CallbackSpec spec) {
+        Objects.requireNonNull(spec, "spec");
+        if (spec.type() == null || spec.type().isBlank()) {
+            throw new IllegalArgumentException("Callback type is required");
+        }
+        OrderEvent event;
+        try {
+            event = OrderEvent.valueOf(spec.type());
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException("Unsupported callback type: " + spec.type());
+        }
+        OrderEntity order = requireOrder(orderNo);
+        if (event == OrderEvent.PAY_SUCCESS || event == OrderEvent.PAY_FAILED) {
+            boolean success = event == OrderEvent.PAY_SUCCESS;
+            String eventId = "demo-" + UUID.randomUUID();
+            long amountMinor =
+                    spec.amountMinor() != null
+                            ? spec.amountMinor()
+                            : order.getOrderAmountMinor();
+            PaymentEventPayload payload =
+                    new PaymentEventPayload(
+                            eventId,
+                            event,
+                            textOr(spec.merchantId(), order.getChannelMerchantId()),
+                            order.getOrderNo(),
+                            textOr(spec.channelTxId(), order.getChannelTxId()),
+                            success ? new Money(order.getCurrency(), amountMinor) : null,
+                            success ? clock.instant() : null,
+                            success ? null : textOr(spec.failureCode(), "DEMO_DECLINED"));
+            return dispatchPayment(orderNo, eventId, payload);
+        }
+        if (event == OrderEvent.REFUND_CALLBACK_SUCCESS
+                || event == OrderEvent.REFUND_CALLBACK_FAILED) {
+            if (spec.refundId() == null || spec.refundId().isBlank()) {
+                throw new IllegalArgumentException("refundId is required for refund callbacks");
+            }
+            boolean success = event == OrderEvent.REFUND_CALLBACK_SUCCESS;
+            String eventId = "demo-" + UUID.randomUUID();
+            Optional<RefundOrderEntity> refund =
+                    refunds.findByOrderId(order.getId()).stream()
+                            .filter(
+                                    candidate ->
+                                            Objects.equals(
+                                                    candidate.getRefundId(), spec.refundId()))
+                            .findFirst();
+            long fallbackAmount =
+                    order.getPaidAmountMinor() != null
+                            ? order.getPaidAmountMinor()
+                            : order.getOrderAmountMinor();
+            long settledAmount =
+                    spec.amountMinor() != null
+                            ? spec.amountMinor()
+                            : refund.map(RefundOrderEntity::getAmountMinor)
+                                    .orElse(fallbackAmount);
+            RefundFailureKind effectiveKind =
+                    spec.failureKind() == null
+                            ? RefundFailureKind.NON_RETRYABLE
+                            : spec.failureKind();
+            RefundEventPayload payload =
+                    new RefundEventPayload(
+                            eventId,
+                            event,
+                            textOr(spec.merchantId(), order.getChannelMerchantId()),
+                            order.getOrderNo(),
+                            spec.refundId(),
+                            success ? new Money(order.getCurrency(), settledAmount) : null,
+                            success
+                                    ? null
+                                    : textOr(
+                                            spec.failureCode(),
+                                            effectiveKind == RefundFailureKind.RETRYABLE
+                                                    ? "DEMO_RETRYABLE"
+                                                    : "DEMO_NON_RETRYABLE"),
+                            clock.instant(),
+                            success ? null : effectiveKind);
+            return dispatchRefund(orderNo, eventId, payload);
+        }
+        throw new IllegalArgumentException("Unsupported callback type: " + spec.type());
+    }
+
+    private SimulationResult dispatchPayment(
+            String orderNo, String eventId, PaymentEventPayload payload) {
+        callbacks.store(eventId, payload.eventType().name(), toJson(payload));
+        TransitionResult result = null;
+        String outcome;
+        try {
+            result =
+                    payload.eventType() == OrderEvent.PAY_SUCCESS
+                            ? payments.onPaySuccess(payload)
+                            : payments.onPayFailed(payload);
+            outcome = outcome(result);
+        } catch (OrderNotFoundException ex) {
+            outcome = OUTCOME_UNKNOWN_ORDER;
+        } catch (RuntimeException ex) {
+            outcome = OUTCOME_DEFERRED;
+        }
+        callbacks.markProcessed(eventId, outcome);
+        return result(orderNo, result, eventId, outcome);
+    }
+
+    private SimulationResult dispatchRefund(
+            String orderNo, String eventId, RefundEventPayload payload) {
+        callbacks.store(eventId, payload.eventType().name(), toJson(payload));
         TransitionResult result = null;
         String outcome;
         try {
@@ -170,6 +243,10 @@ public class DemoCashierService {
         }
         callbacks.markProcessed(eventId, outcome);
         return result(orderNo, result, eventId, outcome);
+    }
+
+    private static String textOr(String value, String fallback) {
+        return value != null && !value.isBlank() ? value : fallback;
     }
 
     /**
@@ -303,6 +380,16 @@ public class DemoCashierService {
             boolean duplicate,
             String callbackId,
             String outcome) {}
+
+    /** Callback type and optional overrides for one demo callback simulation. */
+    public record CallbackSpec(
+            String type,
+            String refundId,
+            Long amountMinor,
+            String merchantId,
+            String channelTxId,
+            String failureCode,
+            RefundFailureKind failureKind) {}
 
     /** Read-only trace of the durable artifacts written for one order. */
     public record OrderTrace(

@@ -160,8 +160,11 @@ provides a cashier flow without curl:
 2. Create an order with one or more product lines, display its amount and QR, and watch order
    status polling.
 3. Simulate gateway payment success or failure, and cancel an unpaid order.
-4. After payment, initiate an item refund and simulate refund success or failure.
-5. Inspect the order's gateway outbox, audit outbox, audit log, and callback trace.
+4. Use the **Gateway callbacks** panel to trigger callbacks in any order, including amount
+   mismatch, wrong transaction id/merchant, unknown refund id, and refund success/failure
+   callbacks for every refund row.
+5. After payment, initiate an item refund and simulate refund success or failure.
+6. Inspect the order's gateway outbox, audit outbox, audit log, and callback trace.
 
 The page calls the existing POS APIs plus demo-only endpoints under `/api/v1/demo/cashier/`.
 Those endpoints exist only with the `demo` profile; the browser never receives webhook secrets.

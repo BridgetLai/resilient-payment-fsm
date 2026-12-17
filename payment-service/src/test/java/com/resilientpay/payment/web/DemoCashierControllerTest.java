@@ -505,6 +505,128 @@ class DemoCashierControllerTest extends AbstractIntegrationTest {
                 .andExpect(content().string(containsString("line-qty")));
     }
 
+    @Test
+    void callbackEndpointSimulatesAmountMismatchPayment() throws Exception {
+        // Given
+        String store = "ST-" + shortId();
+        String token = startSession(store);
+        String orderNo = "POS-" + shortId();
+        createOrder(token, store, orderNo);
+
+        // When
+        mockMvc.perform(
+                        post("/api/v1/demo/cashier/orders/" + orderNo + "/callbacks")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        "{\"type\":\"PAY_SUCCESS\",\"amountMinor\":1999}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultingStatus").value("AMOUNT_MISMATCH"))
+                .andExpect(jsonPath("$.outcome").value("PROCESSED"));
+
+        // Then
+        mockMvc.perform(
+                        get("/api/v1/orders/" + orderNo)
+                                .header("Authorization", "Bearer " + token))
+                .andExpect(jsonPath("$.status").value("AMOUNT_MISMATCH"));
+    }
+
+    @Test
+    void callbackEndpointRejectsWrongTransactionIdAndMerchantCallbacks() throws Exception {
+        // Given
+        String store = "ST-" + shortId();
+        String token = startSession(store);
+        String orderNo = "POS-" + shortId();
+        createOrder(token, store, orderNo);
+
+        // When / Then: wrong channel transaction id
+        mockMvc.perform(
+                        post("/api/v1/demo/cashier/orders/" + orderNo + "/callbacks")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        "{\"type\":\"PAY_SUCCESS\",\"channelTxId\":\"wrong-tx\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultingStatus").value("PAYING"))
+                .andExpect(jsonPath("$.outcome").value("ANOMALY"));
+
+        // When / Then: wrong merchant
+        mockMvc.perform(
+                        post("/api/v1/demo/cashier/orders/" + orderNo + "/callbacks")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        "{\"type\":\"PAY_SUCCESS\",\"merchantId\":\"M-WRONG\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultingStatus").value("PAYING"))
+                .andExpect(jsonPath("$.outcome").value("ANOMALY"));
+
+        mockMvc.perform(
+                        get("/api/v1/orders/" + orderNo)
+                                .header("Authorization", "Bearer " + token))
+                .andExpect(jsonPath("$.status").value("PAYING"));
+    }
+
+    @Test
+    void callbackEndpointSimulatesUnknownRefundCallback() throws Exception {
+        // Given
+        PaidOrder paid = paidOrder("ST-" + shortId());
+        String refundId = initiateRefund(paid.token(), paid.orderNo(), paid.itemId(), 1);
+
+        // When
+        mockMvc.perform(
+                        post("/api/v1/demo/cashier/orders/" + paid.orderNo() + "/callbacks")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        "{\"type\":\"REFUND_CALLBACK_SUCCESS\",\"refundId\":\"RF-UNKNOWN-1\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultingStatus").value("REFUNDING"))
+                .andExpect(jsonPath("$.outcome").value("ANOMALY"));
+
+        // Then
+        mockMvc.perform(
+                        get("/api/v1/orders/" + paid.orderNo())
+                                .header("Authorization", "Bearer " + paid.token()))
+                .andExpect(jsonPath("$.status").value("REFUNDING"))
+                .andExpect(jsonPath("$.refunds[0].refundId").value(refundId))
+                .andExpect(jsonPath("$.refunds[0].status").value("IN_FLIGHT"));
+    }
+
+    @Test
+    void callbackEndpointRejectsUnsupportedTypeAndMissingRefundId() throws Exception {
+        String store = "ST-" + shortId();
+        String token = startSession(store);
+        String orderNo = "POS-" + shortId();
+        createOrder(token, store, orderNo);
+
+        mockMvc.perform(
+                        post("/api/v1/demo/cashier/orders/" + orderNo + "/callbacks")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"type\":\"NOT_A_CALLBACK\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+
+        mockMvc.perform(
+                        post("/api/v1/demo/cashier/orders/" + orderNo + "/callbacks")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"type\":\"REFUND_CALLBACK_SUCCESS\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+    }
+
+    @Test
+    void cashierPageExposesCallbackSimulatorEntries() throws Exception {
+        mockMvc.perform(get("/cashier.html"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Gateway callbacks")))
+                .andExpect(content().string(containsString("PAY_SUCCESS (amount mismatch)")))
+                .andExpect(content().string(containsString("PAY_SUCCESS (wrong txId)")))
+                .andExpect(content().string(containsString("PAY_SUCCESS (wrong merchant)")))
+                .andExpect(
+                        content().string(
+                                containsString("REFUND_CALLBACK_SUCCESS (unknown refundId)")));
+        mockMvc.perform(get("/cashier.js"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("/callbacks")));
+    }
+
     private String startSession(String store) throws Exception {
         MvcResult session =
                 mockMvc.perform(

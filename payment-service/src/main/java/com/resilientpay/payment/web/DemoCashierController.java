@@ -5,6 +5,7 @@ import com.resilientpay.payment.persistence.entity.StoreInventoryEntity;
 import com.resilientpay.payment.persistence.repository.StoreInventoryRepository;
 import com.resilientpay.payment.service.DemoCashierService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import java.time.Clock;
@@ -79,6 +80,21 @@ public class DemoCashierController {
                 orderNo, request.refundId(), false, request.failureKind());
     }
 
+    @PostMapping("/orders/{orderNo}/callbacks")
+    public DemoCashierService.SimulationResult callback(
+            @PathVariable String orderNo, @Valid @RequestBody CallbackRequest request) {
+        return cashier.simulateCallback(
+                orderNo,
+                new DemoCashierService.CallbackSpec(
+                        request.type(),
+                        request.refundId(),
+                        request.amountMinor(),
+                        request.merchantId(),
+                        request.channelTxId(),
+                        request.failureCode(),
+                        request.failureKind()));
+    }
+
     @GetMapping("/orders/{orderNo}/trace")
     public DemoCashierService.OrderTrace trace(@PathVariable String orderNo) {
         return cashier.trace(orderNo);
@@ -117,4 +133,14 @@ public class DemoCashierController {
     /** Request to simulate a failed refund callback. */
     public record RefundFailureRequest(
             @NotBlank String refundId, RefundFailureKind failureKind) {}
+
+    /** Request to simulate a gateway callback with optional payload overrides. */
+    public record CallbackRequest(
+            @NotBlank String type,
+            @Size(max = 128) String refundId,
+            @Min(1) Long amountMinor,
+            @Size(max = 64) String merchantId,
+            @Size(max = 128) String channelTxId,
+            @Size(max = 64) String failureCode,
+            RefundFailureKind failureKind) {}
 }

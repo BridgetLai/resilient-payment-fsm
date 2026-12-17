@@ -119,6 +119,7 @@ exist and normal auth applies.
 | `POST` | `/api/v1/demo/cashier/orders/{orderNo}/pay-failed` | Simulate a verified `PAY_FAILED` callback |
 | `POST` | `/api/v1/demo/cashier/orders/{orderNo}/refund-success` | Simulate a verified `REFUND_CALLBACK_SUCCESS` for `{refundId}` |
 | `POST` | `/api/v1/demo/cashier/orders/{orderNo}/refund-failed` | Simulate a verified failed refund callback for `{refundId, failureKind}` |
+| `POST` | `/api/v1/demo/cashier/orders/{orderNo}/callbacks` | Simulate any verified callback with optional `merchantId`, `channelTxId`, `amountMinor`, `refundId`, `failureCode`, or `failureKind` overrides for out-of-order and tampered callback scenarios |
 | `GET` | `/api/v1/demo/cashier/orders/{orderNo}/trace` | Read-only view of gateway outbox, audit outbox, audit log, and callbacks for the order |
 
 Rules for the simulation endpoints:

@@ -25,6 +25,8 @@
     const storeInput = document.getElementById("store-id");
     const terminalInput = document.getElementById("terminal-id");
     const paymentPanel = document.getElementById("payment-panel");
+    const callbackPanel = document.getElementById("callback-panel");
+    const callbackResult = document.getElementById("callback-result");
     const refundPanel = document.getElementById("refund-panel");
     const tracePanel = document.getElementById("trace-panel");
     const qrBox = document.querySelector(".qr-box");
@@ -195,6 +197,37 @@
         refreshOrderLineControls();
     }
 
+    function refreshCallbackControls() {
+        const disabled = state.busy || !state.orderNo;
+        [
+            "cb-pay-success",
+            "cb-pay-failed",
+            "cb-pay-mismatch",
+            "cb-pay-wrong-tx",
+            "cb-pay-wrong-merchant",
+            "cb-refund-unknown",
+        ].forEach(function (id) {
+            const button = document.getElementById(id);
+            if (button) {
+                button.disabled = disabled;
+            }
+        });
+    }
+
+    function showCallbackResult(result) {
+        if (!result) {
+            callbackResult.hidden = true;
+            callbackResult.textContent = "";
+            return;
+        }
+        callbackResult.textContent =
+            "outcome=" + result.outcome +
+            ", resultingStatus=" + result.resultingStatus +
+            ", duplicate=" + result.duplicate +
+            ", callbackId=" + result.callbackId;
+        callbackResult.hidden = false;
+    }
+
     function refreshStaticControls() {
         const status = state.order ? state.order.status : null;
         const paying = status === "PAYING";
@@ -203,8 +236,9 @@
         terminalInput.disabled = !!state.token;
         document.getElementById("charge-btn").disabled = state.busy || !state.token;
         document.getElementById("cancel-btn").disabled = state.busy || !paying;
-        document.getElementById("pay-success-btn").disabled = state.busy || !paying;
-        document.getElementById("pay-failed-btn").disabled = state.busy || !paying;
+        document.getElementById("pay-success-btn").disabled = state.busy || !state.orderNo;
+        document.getElementById("pay-failed-btn").disabled = state.busy || !state.orderNo;
+        refreshCallbackControls();
         refreshOrderLineControls();
     }
 
@@ -244,12 +278,15 @@
     function renderOrder() {
         if (!state.orderNo) {
             paymentPanel.hidden = true;
+            callbackPanel.hidden = true;
             refundPanel.hidden = true;
             tracePanel.hidden = true;
+            callbackResult.hidden = true;
             refreshStaticControls();
             return;
         }
         paymentPanel.hidden = false;
+        callbackPanel.hidden = false;
         tracePanel.hidden = false;
         const order = state.order;
         if (!order) {
@@ -273,9 +310,8 @@
         document.getElementById("qr-text").textContent = showQr ? payment.qrCode : "—";
         renderQr(showQr ? payment.qrCode : null);
 
-        const showRefund = order.status !== "PAYING" && order.status !== "CLOSED" &&
-            order.status !== "PAY_FAILED" && order.status !== "EXPIRED" &&
-            order.status !== "FORCE_CLOSED";
+        const showRefund =
+            order.status !== "PAYING" || (order.refunds && order.refunds.length > 0);
         refundPanel.hidden = !showRefund;
         if (showRefund) {
             renderItems(order);
@@ -364,47 +400,43 @@
             row.appendChild(tableCell(refund.status));
             row.appendChild(tableCell(formatMoney(refund.amount)));
             const actions = document.createElement("td");
-            if (refund.status === "IN_FLIGHT") {
-                const select = document.createElement("select");
-                select.disabled = state.busy;
-                [["NON_RETRYABLE", "Non-retryable"], ["RETRYABLE", "Retryable"]].forEach(function (option) {
-                    const element = document.createElement("option");
-                    element.value = option[0];
-                    element.textContent = option[1];
-                    select.appendChild(element);
+            const select = document.createElement("select");
+            select.disabled = state.busy;
+            [["NON_RETRYABLE", "Non-retryable"], ["RETRYABLE", "Retryable"]].forEach(function (option) {
+                const element = document.createElement("option");
+                element.value = option[0];
+                element.textContent = option[1];
+                select.appendChild(element);
+            });
+            select.value = state.refundFailureKind[refund.refundId] || "NON_RETRYABLE";
+            select.addEventListener("change", function () {
+                state.refundFailureKind[refund.refundId] = select.value;
+            });
+            const successButton = document.createElement("button");
+            successButton.type = "button";
+            successButton.className = "small";
+            successButton.textContent = "Demo: refund success";
+            successButton.disabled = state.busy;
+            successButton.addEventListener("click", function () {
+                runAction(function () {
+                    return simulateRefund(refund.refundId, true, null);
                 });
-                select.value = state.refundFailureKind[refund.refundId] || "NON_RETRYABLE";
-                select.addEventListener("change", function () {
-                    state.refundFailureKind[refund.refundId] = select.value;
+            });
+            const failureButton = document.createElement("button");
+            failureButton.type = "button";
+            failureButton.className = "small danger";
+            failureButton.textContent = "Demo: refund failed";
+            failureButton.disabled = state.busy;
+            failureButton.addEventListener("click", function () {
+                runAction(function () {
+                    return simulateRefund(refund.refundId, false, select.value);
                 });
-                const successButton = document.createElement("button");
-                successButton.type = "button";
-                successButton.className = "small";
-                successButton.textContent = "Demo: refund success";
-                successButton.disabled = state.busy;
-                successButton.addEventListener("click", function () {
-                    runAction(function () {
-                        return simulateRefund(refund.refundId, true, null);
-                    });
-                });
-                const failureButton = document.createElement("button");
-                failureButton.type = "button";
-                failureButton.className = "small danger";
-                failureButton.textContent = "Demo: refund failed";
-                failureButton.disabled = state.busy;
-                failureButton.addEventListener("click", function () {
-                    runAction(function () {
-                        return simulateRefund(refund.refundId, false, select.value);
-                    });
-                });
-                actions.appendChild(select);
-                actions.appendChild(document.createTextNode(" "));
-                actions.appendChild(successButton);
-                actions.appendChild(document.createTextNode(" "));
-                actions.appendChild(failureButton);
-            } else {
-                actions.textContent = "—";
-            }
+            });
+            actions.appendChild(select);
+            actions.appendChild(document.createTextNode(" "));
+            actions.appendChild(successButton);
+            actions.appendChild(document.createTextNode(" "));
+            actions.appendChild(failureButton);
             row.appendChild(actions);
             body.appendChild(row);
         });
@@ -547,6 +579,7 @@
         state.itemQty = {};
         state.refundFailureKind = {};
         state.renderedQr = null;
+        showCallbackResult(null);
         await refreshOrder();
         await refreshTrace();
         startPolling();
@@ -590,9 +623,31 @@
 
     async function simulatePayment(success) {
         const suffix = success ? "/pay-success" : "/pay-failed";
-        await api("/api/v1/demo/cashier/orders/" + encodeURIComponent(state.orderNo) + suffix, {
-            method: "POST",
-        });
+        const result = await api(
+            "/api/v1/demo/cashier/orders/" + encodeURIComponent(state.orderNo) + suffix,
+            { method: "POST" }
+        );
+        showCallbackResult(result);
+        await refreshOrder();
+        await refreshTrace();
+    }
+
+    function mismatchAmountMinor() {
+        const amount = state.order && state.order.amount ? state.order.amount.amountMinor : 1;
+        return amount > 1 ? amount - 1 : amount + 1;
+    }
+
+    function wrongChannelTxId() {
+        const tx = state.order && state.order.channelTxId ? state.order.channelTxId : "demo-tx";
+        return tx + "-WRONG";
+    }
+
+    async function triggerCallback(spec) {
+        const result = await api(
+            "/api/v1/demo/cashier/orders/" + encodeURIComponent(state.orderNo) + "/callbacks",
+            { method: "POST", body: spec }
+        );
+        showCallbackResult(result);
         await refreshOrder();
         await refreshTrace();
     }
@@ -612,10 +667,11 @@
     async function simulateRefund(refundId, success, failureKind) {
         const suffix = success ? "/refund-success" : "/refund-failed";
         const body = success ? { refundId: refundId } : { refundId: refundId, failureKind: failureKind };
-        await api("/api/v1/demo/cashier/orders/" + encodeURIComponent(state.orderNo) + suffix, {
-            method: "POST",
-            body: body,
-        });
+        const result = await api(
+            "/api/v1/demo/cashier/orders/" + encodeURIComponent(state.orderNo) + suffix,
+            { method: "POST", body: body }
+        );
+        showCallbackResult(result);
         await refreshOrder();
         await refreshTrace();
     }
@@ -672,6 +728,54 @@
     document.getElementById("pay-failed-btn").addEventListener("click", function () {
         runAction(function () {
             return simulatePayment(false);
+        });
+    });
+
+    document.getElementById("cb-pay-success").addEventListener("click", function () {
+        runAction(function () {
+            return simulatePayment(true);
+        });
+    });
+
+    document.getElementById("cb-pay-failed").addEventListener("click", function () {
+        runAction(function () {
+            return simulatePayment(false);
+        });
+    });
+
+    document.getElementById("cb-pay-mismatch").addEventListener("click", function () {
+        runAction(function () {
+            return triggerCallback({
+                type: "PAY_SUCCESS",
+                amountMinor: mismatchAmountMinor(),
+            });
+        });
+    });
+
+    document.getElementById("cb-pay-wrong-tx").addEventListener("click", function () {
+        runAction(function () {
+            return triggerCallback({
+                type: "PAY_SUCCESS",
+                channelTxId: wrongChannelTxId(),
+            });
+        });
+    });
+
+    document.getElementById("cb-pay-wrong-merchant").addEventListener("click", function () {
+        runAction(function () {
+            return triggerCallback({
+                type: "PAY_SUCCESS",
+                merchantId: "M-WRONG",
+            });
+        });
+    });
+
+    document.getElementById("cb-refund-unknown").addEventListener("click", function () {
+        runAction(function () {
+            return triggerCallback({
+                type: "REFUND_CALLBACK_SUCCESS",
+                refundId: "RF-UNKNOWN-" + Date.now(),
+            });
         });
     });
 

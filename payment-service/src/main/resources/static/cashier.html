@@ -76,6 +76,31 @@
       </div>
     </section>
 
+    <section class="panel wide" id="callback-panel" hidden>
+      <h2>Gateway callbacks</h2>
+      <p class="muted">Trigger gateway callbacks in any order. The server FSM decides the result; the current order status does not filter these controls.</p>
+      <div class="callback-groups">
+        <div>
+          <h3>Payment callbacks</h3>
+          <div class="actions">
+            <button id="cb-pay-success" type="button">PAY_SUCCESS</button>
+            <button id="cb-pay-failed" type="button" class="danger">PAY_FAILED</button>
+            <button id="cb-pay-mismatch" type="button">PAY_SUCCESS (amount mismatch)</button>
+            <button id="cb-pay-wrong-tx" type="button" class="secondary">PAY_SUCCESS (wrong txId)</button>
+            <button id="cb-pay-wrong-merchant" type="button" class="secondary">PAY_SUCCESS (wrong merchant)</button>
+          </div>
+        </div>
+        <div>
+          <h3>Refund callbacks</h3>
+          <div class="actions">
+            <button id="cb-refund-unknown" type="button" class="secondary">REFUND_CALLBACK_SUCCESS (unknown refundId)</button>
+          </div>
+          <p class="muted">Per-refund success and retryable/non-retryable failure triggers are available on every refund row below.</p>
+        </div>
+      </div>
+      <p id="callback-result" class="callback-result" hidden></p>
+    </section>
+
     <section class="panel wide" id="refund-panel" hidden>
       <h2>Refunds</h2>
       <table class="data-table">
