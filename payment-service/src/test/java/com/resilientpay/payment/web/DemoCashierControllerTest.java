@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -321,6 +322,22 @@ class DemoCashierControllerTest extends AbstractIntegrationTest {
         mockMvc.perform(get("/api/v1/demo/cashier/orders/UNKNOWN/trace"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
+
+    @Test
+    void cashierPageAndAssetsAreServed() throws Exception {
+        mockMvc.perform(get("/cashier.html"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Cashier")))
+                .andExpect(content().string(containsString("cashier.js")));
+        mockMvc.perform(get("/cashier.js"))
+                .andExpect(status().isOk())
+                .andExpect(
+                        content().string(
+                                containsString("/api/v1/demo/cashier/session")));
+        mockMvc.perform(get("/qrcode.js"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("QR Code Generator")));
     }
 
     private String startSession(String store) throws Exception {

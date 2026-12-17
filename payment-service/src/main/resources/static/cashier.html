@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cashier POS</title>
+  <link rel="stylesheet" href="cashier.css">
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <p class="eyebrow">Demo profile</p>
+      <h1>Cashier</h1>
+    </div>
+    <p class="lede">Create an order, show the payment code, simulate gateway callbacks, and inspect outbox/audit rows.</p>
+  </header>
+
+  <div id="notice" class="notice" role="alert" hidden></div>
+
+  <main class="layout">
+    <section class="panel" id="session-panel">
+      <h2>Session</h2>
+      <form id="session-form" class="row-form">
+        <label>Store
+          <input id="store-id" name="storeId" value="S001" maxlength="64" required>
+        </label>
+        <label>Terminal
+          <input id="terminal-id" name="terminalId" value="T01" maxlength="64" required>
+        </label>
+        <button id="session-btn" type="submit">Enter cashier</button>
+      </form>
+      <p id="session-status" class="muted">Not connected.</p>
+    </section>
+
+    <section class="panel" id="order-panel" hidden>
+      <h2>New order</h2>
+      <form id="order-form" class="row-form">
+        <label>SKU
+          <input id="sku" name="sku" value="SKU-1" maxlength="64" required>
+        </label>
+        <label>Quantity
+          <input id="qty" name="qty" type="number" min="1" max="999" value="1" required>
+        </label>
+        <button id="charge-btn" type="submit">Charge</button>
+      </form>
+      <p class="muted">Price comes from the server catalogue. Demo inventory is seeded for SKU-1.</p>
+    </section>
+
+    <section class="panel wide" id="payment-panel" hidden>
+      <div class="panel-head">
+        <h2>Live order</h2>
+        <span id="status-badge" class="badge">—</span>
+      </div>
+      <div class="payment-grid">
+        <div class="order-facts">
+          <dl>
+            <div><dt>Order</dt><dd id="order-no">—</dd></div>
+            <div><dt>Amount</dt><dd id="order-amount">—</dd></div>
+            <div><dt>Paid</dt><dd id="paid-amount">—</dd></div>
+            <div><dt>Expires in</dt><dd id="countdown">—</dd></div>
+            <div><dt>Channel</dt><dd id="order-channel">—</dd></div>
+          </dl>
+          <div class="actions">
+            <button id="cancel-btn" type="button" class="secondary">Cancel order</button>
+            <button id="pay-success-btn" type="button">Demo: payment success</button>
+            <button id="pay-failed-btn" type="button" class="danger">Demo: payment failed</button>
+          </div>
+        </div>
+        <div class="qr-box">
+          <div id="qr" class="qr" aria-label="Payment QR code"></div>
+          <code id="qr-text" class="qr-text">—</code>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel wide" id="refund-panel" hidden>
+      <h2>Refunds</h2>
+      <table class="data-table">
+        <thead>
+          <tr><th>SKU</th><th>Qty</th><th>Refundable</th><th>Refundable amount</th><th>Action</th></tr>
+        </thead>
+        <tbody id="items-body"></tbody>
+      </table>
+      <table class="data-table">
+        <thead>
+          <tr><th>Refund</th><th>Status</th><th>Amount</th><th>Demo callback</th></tr>
+        </thead>
+        <tbody id="refunds-body"></tbody>
+      </table>
+    </section>
+
+    <section class="panel wide" id="trace-panel" hidden>
+      <h2>Trace for this order</h2>
+      <div class="trace-grid">
+        <div>
+          <h3>Gateway outbox</h3>
+          <table class="data-table compact">
+            <thead><tr><th>Id</th><th>Type</th><th>Status</th><th>Retry</th><th>Payload</th></tr></thead>
+            <tbody id="gateway-outbox-body"></tbody>
+          </table>
+        </div>
+        <div>
+          <h3>Audit outbox</h3>
+          <table class="data-table compact">
+            <thead><tr><th>Event</th><th>Status</th><th>Retry</th><th>Payload</th></tr></thead>
+            <tbody id="audit-outbox-body"></tbody>
+          </table>
+        </div>
+        <div>
+          <h3>Audit log</h3>
+          <table class="data-table compact">
+            <thead><tr><th>Event</th><th>Transition</th><th>Outcome</th><th>Actor</th></tr></thead>
+            <tbody id="audit-log-body"></tbody>
+          </table>
+        </div>
+        <div>
+          <h3>Callbacks</h3>
+          <table class="data-table compact">
+            <thead><tr><th>Callback</th><th>Event</th><th>Outcome</th><th>Received</th></tr></thead>
+            <tbody id="callbacks-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="qrcode.js"></script>
+  <script src="cashier.js"></script>
+</body>
+</html>
