@@ -22,11 +22,13 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 /** Demo-only simulation and trace support for the cashier POS page. */
 @Service
+@Profile("demo")
 public class DemoCashierService {
 
     private static final String OUTCOME_PROCESSED = "PROCESSED";

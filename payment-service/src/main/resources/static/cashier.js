@@ -9,6 +9,10 @@
         order: null,
         payment: null,
         renderedQr: null,
+        orderSignature: null,
+        traceSignature: null,
+        itemQty: {},
+        refundFailureKind: {},
         pollTimer: null,
         busy: false,
     };
@@ -242,9 +246,15 @@
                 input.type = "number";
                 input.min = "1";
                 input.max = String(item.refundableQty);
-                input.value = "1";
+                input.value = state.itemQty[item.itemId] || "1";
                 input.style.width = "64px";
                 input.disabled = state.busy;
+                input.addEventListener("input", function () {
+                    state.itemQty[item.itemId] = input.value;
+                });
+                input.addEventListener("change", function () {
+                    state.itemQty[item.itemId] = input.value;
+                });
                 const button = document.createElement("button");
                 button.type = "button";
                 button.className = "small";
@@ -293,6 +303,10 @@
                     element.value = option[0];
                     element.textContent = option[1];
                     select.appendChild(element);
+                });
+                select.value = state.refundFailureKind[refund.refundId] || "NON_RETRYABLE";
+                select.addEventListener("change", function () {
+                    state.refundFailureKind[refund.refundId] = select.value;
                 });
                 const successButton = document.createElement("button");
                 successButton.type = "button";
@@ -442,6 +456,10 @@
         state.orderNo = body.orderNo;
         state.payment = body.payment || null;
         state.order = null;
+        state.orderSignature = null;
+        state.traceSignature = null;
+        state.itemQty = {};
+        state.refundFailureKind = {};
         state.renderedQr = null;
         await refreshOrder();
         await refreshTrace();
@@ -453,7 +471,12 @@
             return;
         }
         const order = await api("/api/v1/orders/" + encodeURIComponent(state.orderNo));
+        const signature = JSON.stringify(order);
+        if (signature === state.orderSignature) {
+            return;
+        }
         state.order = order;
+        state.orderSignature = signature;
         renderOrder();
     }
 
@@ -462,6 +485,11 @@
             return;
         }
         const trace = await api("/api/v1/demo/cashier/orders/" + encodeURIComponent(state.orderNo) + "/trace");
+        const signature = JSON.stringify(trace);
+        if (signature === state.traceSignature) {
+            return;
+        }
+        state.traceSignature = signature;
         renderTrace(trace);
     }
 

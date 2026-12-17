@@ -84,17 +84,19 @@ public class DemoCashierController {
     }
 
     private void seedDemoInventory(String storeId) {
-        StoreInventoryEntity pool =
-                inventory
-                        .findByStoreIdAndSku(storeId, DEMO_SKU)
-                        .orElseGet(StoreInventoryEntity::new);
-        pool.setStoreId(storeId);
-        pool.setSku(DEMO_SKU);
-        pool.setAllocatedQty(DEMO_ALLOCATED_QTY);
-        pool.setPosHoldQty(0);
-        pool.setOnlineHoldQty(0);
-        pool.setSafetyStock(0);
-        inventory.saveAndFlush(pool);
+        inventory
+                .findByStoreIdAndSku(storeId, DEMO_SKU)
+                .orElseGet(
+                        () -> {
+                            StoreInventoryEntity pool = new StoreInventoryEntity();
+                            pool.setStoreId(storeId);
+                            pool.setSku(DEMO_SKU);
+                            pool.setAllocatedQty(DEMO_ALLOCATED_QTY);
+                            pool.setPosHoldQty(0);
+                            pool.setOnlineHoldQty(0);
+                            pool.setSafetyStock(0);
+                            return inventory.saveAndFlush(pool);
+                        });
     }
 
     /** Session bootstrap request for the demo cashier page. */

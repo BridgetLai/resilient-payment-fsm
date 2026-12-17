@@ -89,6 +89,46 @@ class DemoCashierControllerTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void sessionDoesNotOverwriteExistingStoreInventoryHolds() throws Exception {
+        // Given: terminal T01 has an open order holding two units of SKU-1
+        String store = "ST-" + shortId();
+        String token = startSession(store);
+        String orderNo = "POS-" + shortId();
+        createOrder(token, store, orderNo);
+
+        // When: another terminal enters a cashier session for the same store
+        mockMvc.perform(
+                        post("/api/v1/demo/cashier/session")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        "{\"storeId\":\"%s\",\"terminalId\":\"T02\"}"
+                                                .formatted(store)))
+                .andExpect(status().isOk());
+
+        // Then: the existing hold is preserved and the open order can still settle
+        java.util.Map<String, Object> pool =
+                jdbc.queryForMap(
+                        """
+                        SELECT allocated_qty, pos_hold_qty
+                          FROM t_store_inventory
+                         WHERE store_id = ? AND sku = 'SKU-1'
+                        """,
+                        store);
+        assertThat(((Number) pool.get("allocated_qty")).intValue()).isEqualTo(1000);
+        assertThat(((Number) pool.get("pos_hold_qty")).intValue()).isEqualTo(2);
+        mockMvc.perform(post("/api/v1/demo/cashier/orders/" + orderNo + "/pay-success"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultingStatus").value("PAID"));
+    }
+
+    @Test
+    void nonCashierDemoPathStillRequiresBearerInDemoProfile() throws Exception {
+        mockMvc.perform(get("/api/v1/demo/not-cashier"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+    }
+
+    @Test
     void simulatePaySuccessMovesOrderToPaidAndRecordsCallback() throws Exception {
         // Given
         String store = "ST-" + shortId();
@@ -160,6 +200,37 @@ class DemoCashierControllerTest extends AbstractIntegrationTest {
                         get("/api/v1/orders/" + orderNo)
                                 .header("Authorization", "Bearer " + token))
                 .andExpect(jsonPath("$.status").value("PAY_FAILED"));
+        assertThat(callbacks.findByCallbackId(callbackIdForOrder(orderNo, "PROCESSED")))
+                .isPresent();
+    }
+
+    @Test
+    void simulateDuplicateAndContradictoryPaymentCallbacksMapOutcomes() throws Exception {
+        // Given
+        String store = "ST-" + shortId();
+        String token = startSession(store);
+        String orderNo = "POS-" + shortId();
+        createOrder(token, store, orderNo);
+        mockMvc.perform(post("/api/v1/demo/cashier/orders/" + orderNo + "/pay-success"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.outcome").value("PROCESSED"));
+
+        // When: same payment success arrives again
+        mockMvc.perform(post("/api/v1/demo/cashier/orders/" + orderNo + "/pay-success"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultingStatus").value("PAID"))
+                .andExpect(jsonPath("$.duplicate").value(true))
+                .andExpect(jsonPath("$.outcome").value("DUPLICATE"));
+
+        // Then: a contradictory failure after payment is an anomaly, not a state change
+        mockMvc.perform(post("/api/v1/demo/cashier/orders/" + orderNo + "/pay-failed"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultingStatus").value("PAID"))
+                .andExpect(jsonPath("$.outcome").value("ANOMALY"));
+        assertThat(callbacks.findByCallbackId(callbackIdForOrder(orderNo, "DUPLICATE")))
+                .isPresent();
+        assertThat(callbacks.findByCallbackId(callbackIdForOrder(orderNo, "ANOMALY")))
+                .isPresent();
     }
 
     @Test
@@ -194,6 +265,22 @@ class DemoCashierControllerTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.refunds[0].status").value("REFUND_SUCCESS"));
         assertThat(outboxRows(paid.orderNo()))
                 .anySatisfy(row -> assertThat(row).contains("REFUND", refundId));
+        String raw =
+                jdbc.queryForObject(
+                        """
+                        SELECT raw_payload FROM t_webhook_callback
+                         WHERE JSON_UNQUOTE(JSON_EXTRACT(raw_payload, '$.orderNo')) = ?
+                           AND event_type = 'REFUND_CALLBACK_SUCCESS'
+                         ORDER BY id DESC LIMIT 1
+                        """,
+                        String.class,
+                        paid.orderNo());
+        assertThat(raw).isNotNull();
+        var stored = objectMapper.readTree(raw);
+        assertThat(stored.get("merchantId").asText()).isEqualTo("M001");
+        assertThat(stored.at("/settledAmount/amountMinor").asLong()).isEqualTo(1000L);
+        assertThat(callbacks.findByCallbackId(callbackIdForOrder(paid.orderNo(), "PROCESSED")))
+                .isPresent();
     }
 
     @Test
