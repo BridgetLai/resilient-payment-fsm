@@ -450,6 +450,110 @@ other profile.
 These exist so end-to-end tests do not wait on wall-clock timeouts. They are not part of the
 production contract.
 
+### 5.5 Demo cashier UI endpoints
+
+The demo cashier page is served at `GET /cashier.html`. It uses the authenticated POS endpoints
+plus these demo-only endpoints under `/api/v1/demo/cashier/**`. They exist only with the `demo`
+Spring profile; `/api/v1/demo/` bypasses bearer authentication only while the `demo` profile is
+active. Outside `demo`, unauthenticated calls return 401 and authenticated calls return 404.
+
+`POST /api/v1/demo/cashier/session`
+
+Request: `{"storeId":"S001","terminalId":"T01"}`. Returns a one-hour POS token and seeds the demo
+`SKU-1` inventory for the store.
+
+```json
+{
+  "token": "<compact-signed-token>",
+  "expiresAt": "2026-12-17T12:00:00Z",
+  "storeId": "S001",
+  "terminalId": "T01"
+}
+```
+
+`POST /api/v1/demo/cashier/orders/{orderNo}/pay-success`
+`POST /api/v1/demo/cashier/orders/{orderNo}/pay-failed`
+
+Simulate a verified gateway payment callback using the order's stored `channelMerchantId`,
+`channelTxId`, and amount. The callback row is stored and dispatched through `PaymentService`.
+Unknown order returns 404.
+
+```json
+{
+  "orderNo": "POS-20261217-0001",
+  "resultingStatus": "PAID",
+  "duplicate": false,
+  "callbackId": "demo-...",
+  "outcome": "PROCESSED"
+}
+```
+
+`POST /api/v1/demo/cashier/orders/{orderNo}/refund-success`
+
+Request: `{"refundId":"RF-..."}`. Simulates `REFUND_CALLBACK_SUCCESS` for a refund belonging to
+the order using the stored refund amount and order channel merchant.
+
+`POST /api/v1/demo/cashier/orders/{orderNo}/refund-failed`
+
+Request: `{"refundId":"RF-...","failureKind":"NON_RETRYABLE"}` (`failureKind` is `RETRYABLE` or
+`NON_RETRYABLE`; omitted or null defaults to `NON_RETRYABLE`). Both refund simulation endpoints
+return the same shape as payment simulation. Unknown order returns 404; unknown or foreign
+`refundId` returns 400 `VALIDATION_ERROR`.
+
+`GET /api/v1/demo/cashier/orders/{orderNo}/trace`
+
+Returns this order's durable trace; unknown order returns 404.
+
+```json
+{
+  "orderNo": "POS-20261217-0001",
+  "gatewayOutbox": [
+    {
+      "id": 1,
+      "taskType": "REFUND",
+      "status": "SENT",
+      "retryCount": 0,
+      "payload": "{...}",
+      "lastError": null,
+      "createdAt": "2026-12-17T11:00:00Z",
+      "updatedAt": "2026-12-17T11:00:00Z"
+    }
+  ],
+  "auditOutbox": [
+    {
+      "id": 1,
+      "eventId": "...",
+      "eventType": "PAY_SUCCESS",
+      "status": "SENT",
+      "retryCount": 0,
+      "payload": "{...}",
+      "createdAt": "2026-12-17T11:00:00Z",
+      "updatedAt": "2026-12-17T11:00:00Z"
+    }
+  ],
+  "auditLog": [
+    {
+      "id": 1,
+      "event": "PAY_SUCCESS",
+      "fromState": "PAYING",
+      "toState": "PAID",
+      "outcome": "APPLIED",
+      "actor": "webhook",
+      "detail": "{...}",
+      "createdAt": "2026-12-17T11:00:00Z"
+    }
+  ],
+  "callbacks": [
+    {
+      "callbackId": "demo-...",
+      "eventType": "PAY_SUCCESS",
+      "processingOutcome": "PROCESSED",
+      "receivedAt": "2026-12-17T11:00:00Z"
+    }
+  ]
+}
+```
+
 ## 6. Illegal-call and attack design
 
 | Attack | Control | Response |
